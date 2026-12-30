@@ -2,6 +2,67 @@
 
 [🇬🇧 English version](changelog_eng.md)
 
+## v1.2.0
+
+### Hinzugefügt
+**Sicherheit**
+- **Papierkorb** (`trash_days`, Standard 30 Tage): Gelöschte Notizen landen im Papierkorb und lassen sich über das Menü der Card wiederherstellen, oder direkt mit *Rückgängig*. Bilder werden erst gelöscht, wenn die Notiz endgültig verschwindet. `0` schaltet den Papierkorb ab.
+- **Archiv:** Erledigte Notizen weglegen, ohne sie zu löschen. Zu öffnen über das Menü der Card.
+- **Versionsverlauf** (`note_history`): Die letzten 10 Stände jeder Notiz ansehen und zurückholen. Ändern zwei Geräte gleichzeitig dieselbe Notiz, liegt auch der unterlegene Text dort.
+- **Zuletzt geändert von** (`show_edited_by`): Gemeinsame Notizen zeigen, wer sie wann zuletzt geändert hat („Jan, vor 5 Min.“).
+
+**Home Assistant in deinen Notizen**
+- **Live-Werte:** `{{sensor.temperatur}}` oder `{{climate.bad.current_temperature}}` zeigt den aktuellen Wert in der Notiz, immer live. Ein Klick öffnet die Entität.
+- **Aktions-Knöpfe:** `[Licht an](action:light.turn_on:light.flur)` führt eine Aktion aus. Schlösser, Tore und Rollläden, Alarmanlagen und System-Aktionen brauchen einen zweiten Klick.
+- Im Editor gibt es für beides einen Knopf mit Entitäten-Suche – ohne Code-Eingabe.
+
+**Erinnerungen**
+- **Wiederholen:** täglich, Montag bis Freitag, wöchentlich, alle 2 Wochen, monatlich, jährlich. *Erledigt* springt auf den nächsten Termin.
+- **Kalender** (`reminder_calendar`): trägt jede Erinnerung zusätzlich in einen Home-Assistant-Kalender ein, bei Wiederholung als Serie.
+
+**Ordnen**
+- **Anheften:** Notizen bleiben oben.
+- **Sortieren** (`sort_by`): eigene Reihenfolge, neueste, zuletzt geändert, Erinnerung, Farbe oder alphabetisch.
+- **Filtern** (`show_filters`): nach Farbe, Erinnerung, Bildern, offenen Punkten, angeheftet und #Schlagwörtern.
+- **#Schlagwörter** (`hashtags`) im Text sind anklickbar.
+- **Mehrere auswählen** und auf einmal verschieben, einfärben, anheften, archivieren, exportieren, drucken oder löschen.
+
+**Schreiben**
+- **Vorlagen:** Einkaufsliste, Wochenplan, Wartungsprotokoll und eigene (Pfeil neben *Neu*). `{datum}`, `{zeit}` und `{kw}` werden ausgefüllt.
+- **Checklisten-Werkzeuge** (`checklist_tools`): Fortschrittsbalken, Erledigte ausblenden oder ans Ende sortieren, alle Haken entfernen, Punkte per Griff oder Pfeiltasten verschieben.
+
+**Darstellung**
+- **Neue Darstellungen** (`layout`): lückenlos gestapelt (`masonry`) und kompakt (`compact`, nur Titel, antippen klappt auf).
+- **Diashow fürs Wandtablet** (`default_view: kiosk`, `kiosk_seconds`, `kiosk_category`): Notizen nacheinander in großer Schrift, fällige Erinnerungen zuerst.
+- **Lesemodus:** eine Notiz in voller Größe, mit Vor/Zurück.
+- **Haftnotiz-Optik** (`sticky_look`, Standard aus): Handschrift, kräftigere Farben, leicht schräge Zettel.
+
+**Teilen und Bedienen**
+- **Drucken / als PDF speichern:** eine Notiz, eine Auswahl oder alle.
+- **QR-Code** mit dem Text einer Notiz.
+- **Tastenkürzel** (`shortcuts`): `N` = neue Notiz, `/` = Suche, `Strg+Enter` = Bearbeiten beenden.
+- **Wischen auf dem Touchscreen** (`swipe_actions`, Standard aus): nach links = archivieren, nach rechts = löschen.
+
+### Geändert
+- Der Menü-Knopf (⋮) im Kopf enthält neben Sichern und Wiederherstellen jetzt auch Auswahl, Diashow, Drucken, Archiv und Papierkorb. Das Menü wird bei kleinen Cards nicht mehr abgeschnitten.
+- Jede Notiz hat ein ⋮-Menü mit den neuen Funktionen, das ☰-Menü im Board ebenso.
+- Der Card-Editor fasst die Optionen in Gruppen zusammen.
+- Mit Papierkorb fragt das Löschen nicht mehr nach – dafür gibt es *Rückgängig* und den Papierkorb.
+- Export und Import nehmen Anheften, Archiv, Wiederholung, Anlagedatum und letzten Bearbeiter mit.
+
+### Behoben
+- Auf einem Wandtablet blieb die Card nach dem Antippen eines Knopfs stehen und lud keine Änderungen mehr nach, weil der Knopf den Fokus behielt. Nach einer Minute geht es jetzt weiter.
+
+### Hinweise
+- Bitte nach dem Update das Dashboard auf **allen** Geräten neu laden. Ältere Card-Versionen kennen die neuen Felder nicht und entfernen Anheften, Archiv und Wiederholung beim Speichern. Die Notizen selbst sind nicht betroffen.
+
+### Hinzugefügt
+- **Erste Zeile als Überschrift** (`note_title`, Editor: „Erste Zeile als Überschrift“, Standard aus): Die erste Zeile jeder Notiz erscheint als fette Überschrift mit Trennlinie – in der Notiz-Kachel, in der Listenansicht, in der Editor-Vorschau und in der Netzansicht.
+  - Bei langen Notizen bleibt die Überschrift beim Scrollen oben stehen.
+  - Markdown-Zeichen einer Überschrift (`## Titel`) werden weggelassen, Fett und Links bleiben erhalten.
+  - Beginnt eine Notiz mit einer Liste, Checkliste, Code, Tabelle, einem Zitat oder nur einem Bild, gibt es keine Überschrift – der Inhalt bleibt dann wie gewohnt.
+  - Die Notizen selbst werden nicht verändert, Export und Import bleiben gleich.
+
 ## v1.1.0
 
 ### Hinzugefügt

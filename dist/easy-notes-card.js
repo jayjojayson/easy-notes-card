@@ -1,6 +1,6 @@
 /*
  * Easy Notes – Notiz-Card für Home Assistant
- * Version 1.1.0
+ * Version 1.2.0
  *
  * Schnelle Notizen mit Markdown, Farben, Kategorien, Erinnerungen, Verschieben per Drag & Drop,
  * Editor mit Formatierungsleiste, Board-Ansicht (eine Zeile pro Kategorie, Notizen per Drag & Drop
@@ -23,16 +23,37 @@
  *   storage: shared                # shared = gemeinsam für alle Benutzer (Standard), user = pro Benutzer
  *   storage_key: easy_notes_data   # gleicher Schlüssel = gleiche Notizen
  *   note_visibility: false         # nur bei storage: shared – Admins legen pro Notiz fest, wer sie sieht
- *   default_view: notes            # notes | board | graph
+ *   default_view: notes            # notes | board | graph | kiosk (Diashow fürs Wandtablet)
+ *   layout: tiles                  # tiles | masonry | compact | list (list ab 960 px Breite)
+ *   sort_by: manual                # manual | created | updated | reminder | color | alpha
  *   show_search: true
  *   max_notes: 0                   # 0 = alle Notizen, sonst Anzahl sichtbarer Notizen
+ *   show_filters: true             # Knopf für Sortierung und Filter neben der Suche
  *   show_categories: true          # Kategorie-Leiste über den Notizen
  *   show_count: false              # Anzahl der Notizen neben dem Titel
+ *   note_title: false              # erste Zeile einer Notiz als Überschrift
+ *   show_edited_by: true           # gemeinsame Notizen: Name bei „Zuletzt geändert“
+ *   hashtags: true                 # #Schlagwörter im Text anklickbar machen
+ *   checklist_tools: true          # Fortschritt, Ausblenden und Sortieren bei Checklisten
+ *   sticky_look: false             # Haftnotiz-Optik (Handschrift, leicht schräg)
  *   board_wrap: false              # Board: Karten umbrechen statt seitlich scrollen
+ *   trash_days: 30                 # Papierkorb: Tage bis zum endgültigen Löschen, 0 = ohne Papierkorb
+ *   note_history: true             # die letzten 10 Stände jeder Notiz aufheben
+ *   swipe_actions: false           # Touch: nach links wischen = archivieren, nach rechts = löschen
+ *   shortcuts: true                # Tasten: N = neue Notiz, / = Suche
  *   note_color: random             # random | yellow | orange | pink | purple | blue | teal | green | grey
  *   reminders: true                # Erinnerungen pro Notiz
  *   sidebar_notification: false    # fällige Erinnerung zusätzlich als HA-Benachrichtigung (Seitenleiste)
  *   snooze_minutes: 10
+ *   reminder_calendar: calendar.x  # Erinnerungen zusätzlich als Termin in diesen Kalender schreiben
+ *   kiosk_seconds: 10              # Diashow: Sekunden pro Notiz
+ *   kiosk_category: ""             # Diashow: nur Notizen dieser Kategorie
+ *
+ * Live-Werte im Notiztext: {{sensor.temperatur}} oder {{climate.bad.current_temperature}}
+ * Aktionen im Notiztext:   [Licht an](action:light.turn_on:light.flur)
+ *
+ * Papierkorb, Versionsverlauf und eigene Vorlagen liegen am selben Speicherort unter eigenen
+ * Schlüsseln (<storage_key>__trash, __history, __templates).
  *
  * Größe: Breite und Höhe legst du im HA-Layout der Card fest (Sections-Ansicht).
  * Mit automatischer Höhe wächst die Card mit den Notizen (oder bis max_notes),
@@ -43,7 +64,7 @@
  * Öffnen werden verpasste Erinnerungen sofort angezeigt.
  */
 
-const EASY_NOTES_VERSION = "1.1.0";
+const EASY_NOTES_VERSION = "1.2.0";
 
 // MDI-Pfade (@mdi/js)
 const mdiPlus = "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z";
@@ -87,8 +108,6 @@ const mdiGraphOutline =
   "M19.5 17C19.36 17 19.24 17 19.11 17.04L17.5 13.8C17.95 13.35 18.25 12.71 18.25 12C18.25 10.62 17.13 9.5 15.75 9.5C15.61 9.5 15.5 9.5 15.35 9.54L13.74 6.3C14.21 5.84 14.5 5.21 14.5 4.5C14.5 3.12 13.38 2 12 2S9.5 3.12 9.5 4.5C9.5 5.2 9.79 5.84 10.26 6.29L8.65 9.54C8.5 9.5 8.39 9.5 8.25 9.5C6.87 9.5 5.75 10.62 5.75 12C5.75 12.71 6.04 13.34 6.5 13.79L4.89 17.04C4.76 17 4.64 17 4.5 17C3.12 17 2 18.12 2 19.5C2 20.88 3.12 22 4.5 22S7 20.88 7 19.5C7 18.8 6.71 18.16 6.24 17.71L7.86 14.46C8 14.5 8.12 14.5 8.25 14.5C8.38 14.5 8.5 14.5 8.63 14.46L10.26 17.71C9.79 18.16 9.5 18.8 9.5 19.5C9.5 20.88 10.62 22 12 22S14.5 20.88 14.5 19.5C14.5 18.12 13.38 17 12 17C11.87 17 11.74 17 11.61 17.04L10 13.8C10.45 13.35 10.75 12.71 10.75 12C10.75 11.3 10.46 10.67 10 10.21L11.61 6.96C11.74 7 11.87 7 12 7C12.13 7 12.26 7 12.39 6.96L14 10.21C13.54 10.66 13.25 11.3 13.25 12C13.25 13.38 14.37 14.5 15.75 14.5C15.88 14.5 16 14.5 16.13 14.46L17.76 17.71C17.29 18.16 17 18.8 17 19.5C17 20.88 18.12 22 19.5 22S22 20.88 22 19.5C22 18.12 20.88 17 19.5 17M4.5 20.5C3.95 20.5 3.5 20.05 3.5 19.5S3.95 18.5 4.5 18.5 5.5 18.95 5.5 19.5 5.05 20.5 4.5 20.5M13 19.5C13 20.05 12.55 20.5 12 20.5S11 20.05 11 19.5 11.45 18.5 12 18.5 13 18.95 13 19.5M7.25 12C7.25 11.45 7.7 11 8.25 11S9.25 11.45 9.25 12 8.8 13 8.25 13 7.25 12.55 7.25 12M11 4.5C11 3.95 11.45 3.5 12 3.5S13 3.95 13 4.5 12.55 5.5 12 5.5 11 5.05 11 4.5M14.75 12C14.75 11.45 15.2 11 15.75 11S16.75 11.45 16.75 12 16.3 13 15.75 13 14.75 12.55 14.75 12M19.5 20.5C18.95 20.5 18.5 20.05 18.5 19.5S18.95 18.5 19.5 18.5 20.5 18.95 20.5 19.5 20.05 20.5 19.5 20.5Z";
 const mdiNoteMultipleOutline =
   "M3,6V22H21V24H3A2,2 0 0,1 1,22V6H3M16,9H21.5L16,3.5V9M7,2H17L23,8V18A2,2 0 0,1 21,20H7C5.89,20 5,19.1 5,18V4A2,2 0 0,1 7,2M7,4V18H21V11H14V4H7Z";
-const mdiBackupRestore =
-  "M12,3A9,9 0 0,0 3,12H0L4,16L8,12H5A7,7 0 0,1 12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19C10.5,19 9.09,18.5 7.94,17.7L6.5,19.14C8.04,20.3 9.94,21 12,21A9,9 0 0,0 21,12A9,9 0 0,0 12,3M14,12A2,2 0 0,0 12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12Z";
 const mdiFileExportOutline =
   "M14 2H6C4.9 2 4 2.9 4 4V20C4 21.1 4.9 22 6 22H18C19.1 22 20 21.1 20 20V8L14 2M18 20H6V4H13V9H18V20M16 11V18.1L13.9 16L11.1 18.8L8.3 16L11.1 13.2L8.9 11H16Z";
 const mdiContentCopy =
@@ -162,6 +181,71 @@ const mdiAccountMultipleOutline =
   "M13.07 10.41A5 5 0 0 0 13.07 4.59A3.39 3.39 0 0 1 15 4A3.5 3.5 0 0 1 15 11A3.39 3.39 0 0 1 13.07 10.41M5.5 7.5A3.5 3.5 0 1 1 9 11A3.5 3.5 0 0 1 5.5 7.5M7.5 7.5A1.5 1.5 0 1 0 9 6A1.5 1.5 0 0 0 7.5 7.5M16 17V19H2V17S2 13 9 13 16 17 16 17M14 17C13.86 16.22 12.67 15 9 15S4.07 16.31 4 17M15.95 13A5.32 5.32 0 0 1 18 17V19H22V17S22 13.37 15.94 13Z";
 const mdiLockOutline =
   "M12,17C10.89,17 10,16.1 10,15C10,13.89 10.89,13 12,13A2,2 0 0,1 14,15A2,2 0 0,1 12,17M18,20V10H6V20H18M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6C4.89,22 4,21.1 4,20V10C4,8.89 4.89,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
+const mdiPin =
+  "M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z";
+const mdiPinOff =
+  "M2,5.27L3.28,4L20,20.72L18.73,22L12.8,16.07V22H11.2V16H6V14L8,12V11.27L2,5.27M16,12L18,14V16H17.82L8,6.18V4H7V2H17V4H16V12Z";
+const mdiPinOutline =
+  "M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12M8.8,14L10,12.8V4H14V12.8L15.2,14H8.8Z";
+const mdiArchiveArrowDownOutline =
+  "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M5 5V7H19V5M10.5 11V14H8L12 18L16 14H13.5V11";
+const mdiArchiveArrowUpOutline =
+  "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M5 5V7H19V5M10.5 17V14H8L12 10L16 14H13.5V17";
+const mdiArchiveOutline =
+  "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M9.5 11H14.5C14.78 11 15 11.22 15 11.5V13H9V11.5C9 11.22 9.22 11 9.5 11M5 5V7H19V5H5Z";
+const mdiDotsVertical =
+  "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z";
+const mdiHistory =
+  "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3";
+const mdiPrinterOutline =
+  "M19 8C20.66 8 22 9.34 22 11V17H18V21H6V17H2V11C2 9.34 3.34 8 5 8H6V3H18V8H19M8 5V8H16V5H8M16 19V15H8V19H16M18 15H20V11C20 10.45 19.55 10 19 10H5C4.45 10 4 10.45 4 11V15H6V13H18V15M19 11.5C19 12.05 18.55 12.5 18 12.5C17.45 12.5 17 12.05 17 11.5C17 10.95 17.45 10.5 18 10.5C18.55 10.5 19 10.95 19 11.5Z";
+const mdiQrcode =
+  "M3,11H5V13H3V11M11,5H13V9H11V5M9,11H13V15H11V13H9V11M15,11H17V13H19V11H21V13H19V15H21V19H19V21H17V19H13V21H11V17H15V15H17V13H15V11M19,19V15H17V19H19M15,3H21V9H15V3M17,5V7H19V5H17M3,3H9V9H3V3M5,5V7H7V5H5M3,15H9V21H3V15M5,17V19H7V17H5Z";
+const mdiFullscreen =
+  "M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z";
+const mdiCheckboxMultipleMarkedOutline =
+  "M20,16V10H22V16A2,2 0 0,1 20,18H8C6.89,18 6,17.1 6,16V4C6,2.89 6.89,2 8,2H16V4H8V16H20M10.91,7.08L14,10.17L20.59,3.58L22,5L14,13L9.5,8.5L10.91,7.08M16,20V22H4A2,2 0 0,1 2,20V7H4V20H16Z";
+const mdiFileDocumentPlusOutline =
+  "M23 18H20V15H18V18H15V20H18V23H20V20H23M6 2C4.89 2 4 2.9 4 4V20C4 21.11 4.89 22 6 22H13.81C13.45 21.38 13.2 20.7 13.08 20H6V4H13V9H18V13.08C18.33 13.03 18.67 13 19 13C19.34 13 19.67 13.03 20 13.08V8L14 2M8 12V14H16V12M8 16V18H13V16Z";
+const mdiDeleteRestore =
+  "M14,14H16L12,10L8,14H10V18H14V14M6,7H18V19C18,19.5 17.8,20 17.39,20.39C17,20.8 16.5,21 16,21H8C7.5,21 7,20.8 6.61,20.39C6.2,20 6,19.5 6,19V7M19,4V6H5V4H8.5L9.5,3H14.5L15.5,4H19Z";
+const mdiTrashCanOutline =
+  "M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z";
+const mdiPlayBoxOutline =
+  "M19,19H5V5H19M19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3M10,8V16L15,12L10,8Z";
+const mdiPause =
+  "M14,19H18V5H14M6,19H10V5H6V19Z";
+const mdiPlay =
+  "M8,5.14V19.14L19,12.14L8,5.14Z";
+const mdiTuneVariant =
+  "M8 13C6.14 13 4.59 14.28 4.14 16H2V18H4.14C4.59 19.72 6.14 21 8 21S11.41 19.72 11.86 18H22V16H11.86C11.41 14.28 9.86 13 8 13M8 19C6.9 19 6 18.1 6 17C6 15.9 6.9 15 8 15S10 15.9 10 17C10 18.1 9.1 19 8 19M19.86 6C19.41 4.28 17.86 3 16 3S12.59 4.28 12.14 6H2V8H12.14C12.59 9.72 14.14 11 16 11S19.41 9.72 19.86 8H22V6H19.86M16 9C14.9 9 14 8.1 14 7C14 5.9 14.9 5 16 5S18 5.9 18 7C18 8.1 17.1 9 16 9Z";
+const mdiEyeOffOutline =
+  "M2,5.27L3.28,4L20,20.72L18.73,22L15.65,18.92C14.5,19.3 13.28,19.5 12,19.5C7,19.5 2.73,16.39 1,12C1.69,10.24 2.79,8.69 4.19,7.46L2,5.27M12,9A3,3 0 0,1 15,12C15,12.35 14.94,12.69 14.83,13L11,9.17C11.31,9.06 11.65,9 12,9M12,4.5C17,4.5 21.27,7.61 23,12C22.18,14.08 20.79,15.88 19,17.19L17.58,15.76C18.94,14.82 20.06,13.54 20.82,12C19.17,8.64 15.76,6.5 12,6.5C10.91,6.5 9.84,6.68 8.84,7L7.3,5.47C8.74,4.85 10.33,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C12.69,17.5 13.37,17.43 14,17.29L11.72,15C10.29,14.85 9.15,13.71 9,12.28L5.6,8.87C4.61,9.72 3.78,10.78 3.18,12Z";
+const mdiEyeOutline =
+  "M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M12,4.5C17,4.5 21.27,7.61 23,12C21.27,16.39 17,19.5 12,19.5C7,19.5 2.73,16.39 1,12C2.73,7.61 7,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C15.76,17.5 19.17,15.36 20.82,12C19.17,8.64 15.76,6.5 12,6.5C8.24,6.5 4.83,8.64 3.18,12Z";
+const mdiRepeat =
+  "M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z";
+const mdiViewDashboardVariantOutline =
+  "M2 5V19H22V5H2M20 12H16V7H20V12M14 10H10V7H14V10M10 12H14V17H10V12M4 7H8V17H4V7M16 17V14H20V17H16Z";
+const mdiFormatListText =
+  "M2 14H8V20H2M16 8H10V10H16M2 10H8V4H2M10 4V6H22V4M10 20H16V18H10M10 16H22V14H10";
+const mdiPulse =
+  "M3,13H5.79L10.1,4.79L11.28,13.75L14.5,9.66L17.83,13H21V15H17L14.67,12.67L9.92,18.73L8.94,11.31L7,15H3V13Z";
+const mdiGestureTapButton =
+  "M13 5C15.21 5 17 6.79 17 9C17 10.5 16.2 11.77 15 12.46V11.24C15.61 10.69 16 9.89 16 9C16 7.34 14.66 6 13 6S10 7.34 10 9C10 9.89 10.39 10.69 11 11.24V12.46C9.8 11.77 9 10.5 9 9C9 6.79 10.79 5 13 5M20 20.5C19.97 21.32 19.32 21.97 18.5 22H13C12.62 22 12.26 21.85 12 21.57L8 17.37L8.74 16.6C8.93 16.39 9.2 16.28 9.5 16.28H9.7L12 18V9C12 8.45 12.45 8 13 8S14 8.45 14 9V13.47L15.21 13.6L19.15 15.79C19.68 16.03 20 16.56 20 17.14V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.11 2.9 14 4 14H8V12L4 12L4 4H20L20 12H18V14H20V13.96L20.04 14C21.13 14 22 13.09 22 12V4C22 2.9 21.11 2 20 2Z";
+const mdiCheckboxBlankOffOutline =
+  "M22.11 21.46L2.39 1.73L1.11 3L3 4.9V19C3 20.11 3.9 21 5 21H19.1L20.84 22.73L22.11 21.46M5 19V6.89L17.11 19H5M8.2 5L6.2 3H19C20.1 3 21 3.89 21 5V17.8L19 15.8V5H8.2Z";
+const mdiCartOutline =
+  "M17,18A2,2 0 0,1 19,20A2,2 0 0,1 17,22C15.89,22 15,21.1 15,20C15,18.89 15.89,18 17,18M1,2H4.27L5.21,4H20A1,1 0 0,1 21,5C21,5.17 20.95,5.34 20.88,5.5L17.3,11.97C16.96,12.58 16.3,13 15.55,13H8.1L7.2,14.63L7.17,14.75A0.25,0.25 0 0,0 7.42,15H19V17H7C5.89,17 5,16.1 5,15C5,14.65 5.09,14.32 5.24,14.04L6.6,11.59L3,4H1V2M7,18A2,2 0 0,1 9,20A2,2 0 0,1 7,22C5.89,22 5,21.1 5,20C5,18.89 5.89,18 7,18M16,11L18.78,6H6.14L8.5,11H16Z";
+const mdiCalendarWeekOutline =
+  "M5 3H6V1H8V3H16V1H18V3H19C20.11 3 21 3.89 21 5V19C21 20.1 20.11 21 19 21H5C3.9 21 3 20.11 3 19V5C3 3.89 3.9 3 5 3M5 19H19V9H5V19M5 7H19V5H5V7M17 11V13H7V11H17";
+const mdiWrenchOutline =
+  "M22.61,19L13.53,9.91C14.46,7.57 14,4.81 12.09,2.91C9.79,0.61 6.21,0.4 3.66,2.26L7.5,6.11L6.08,7.5L2.25,3.69C0.39,6.23 0.6,9.82 2.9,12.11C4.76,13.97 7.47,14.46 9.79,13.59L18.9,22.7C19.29,23.09 19.92,23.09 20.31,22.7L22.61,20.4C23,20 23,19.39 22.61,19M19.61,20.59L10.15,11.13C9.54,11.58 8.86,11.85 8.15,11.95C6.79,12.15 5.36,11.74 4.32,10.7C3.37,9.76 2.93,8.5 3,7.26L6.09,10.35L10.33,6.11L7.24,3C8.5,2.95 9.73,3.39 10.68,4.33C11.76,5.41 12.17,6.9 11.92,8.29C11.8,9 11.5,9.66 11.04,10.25L20.5,19.7L19.61,20.59Z";
+const mdiArrowCollapseDown =
+  "M19.92,12.08L12,20L4.08,12.08L5.5,10.67L11,16.17V2H13V16.17L18.5,10.66L19.92,12.08M12,20H2V22H22V20H12Z";
+const mdiNoteOutline =
+  "M14,10H19.5L14,4.5V10M5,3H15L21,9V19A2,2 0 0,1 19,21H5C3.89,21 3,20.1 3,19V5C3,3.89 3.89,3 5,3M5,5V19H19V12H12V5H5Z";
+
 const EASY_STORAGES = ["shared", "user"];
 
 const EASY_DEFAULTS = {
@@ -171,6 +255,7 @@ const EASY_DEFAULTS = {
   show_search: true,
   show_categories: true,
   show_count: false,
+  note_title: false,
   board_wrap: false,
   max_notes: 0,
   note_color: "random",
@@ -178,6 +263,20 @@ const EASY_DEFAULTS = {
   sidebar_notification: false,
   note_visibility: false,
   snooze_minutes: 10,
+  layout: "tiles",
+  sort_by: "manual",
+  show_filters: true,
+  show_edited_by: true,
+  hashtags: true,
+  checklist_tools: true,
+  sticky_look: false,
+  trash_days: 30,
+  note_history: true,
+  swipe_actions: false,
+  shortcuts: true,
+  reminder_calendar: "",
+  kiosk_seconds: 10,
+  kiosk_category: "",
 };
 
 // Theme-Farben von HA, mit Fallback
@@ -192,7 +291,26 @@ const EASY_PALETTE = {
   grey: "var(--grey-color, #9ca3af)",
 };
 const EASY_COLOR_KEYS = Object.keys(EASY_PALETTE);
-const EASY_VIEWS = ["notes", "board", "graph"];
+const EASY_VIEWS = ["notes", "board", "graph", "kiosk"];
+const EASY_LAYOUTS = ["tiles", "masonry", "compact", "list"];
+const EASY_SORTS = ["manual", "created", "updated", "reminder", "color", "alpha"];
+const EASY_REPEATS = ["daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"];
+const EASY_BOOLEANS = [
+  "show_search", "show_categories", "show_count", "note_title", "board_wrap", "reminders", "sidebar_notification",
+  "note_visibility", "show_filters", "show_edited_by", "hashtags", "checklist_tools", "sticky_look", "note_history",
+  "swipe_actions", "shortcuts",
+];
+// Weitere Eigenschaften einer Notiz, die Export und Import mitnehmen
+const EASY_EXTRA_FIELDS = ["pinned", "archived", "created", "updated_by", "repeat", "repeat_day", "remind_base", "hide_done"];
+const EASY_HISTORY_MAX = 10; // Stände pro Notiz
+const EASY_HISTORY_GAP = 5 * 60000; // Änderungen innerhalb von 5 Minuten zählen als ein Stand
+const EASY_KIOSK_RETURN = 120000; // Diashow als Startansicht: nach 2 Minuten ohne Bedienung zurück
+const EASY_QR_MAX_BYTES = 1200;
+// Aktionen, die im Notiztext erst nach einem zweiten Klick ausgeführt werden
+const EASY_ACTION_CONFIRM = new Set(["lock", "alarm_control_panel", "homeassistant", "hassio", "cover", "valve", "shell_command", "recorder", "backup"]);
+
+// {{sensor.temperatur}} oder {{climate.bad.current_temperature}}
+const EASY_LIVE_RE = /\{\{\s*([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?:\.([A-Za-z0-9_]+))?\s*\}\}/g;
 // Höchstzahl festgelegter Kategorien (Board-Zeilen); pro Notiz bleiben es maximal 12
 const EASY_MAX_CAT_LIST = 60;
 const EASY_MAX_IMPORT_BYTES = 2 * 1024 * 1024;
@@ -334,12 +452,126 @@ const EASY_I18N = {
     importError: "Die Datei konnte nicht gelesen werden.",
     importTooBig: "Die Datei ist zu groß (maximal 2 MB).",
     mdExportedAt: "Exportiert am",
-    mdHint: "Wiederherstellen: Easy Notes Card > Sichern und wiederherstellen > Markdown-Dateien importieren.",
+    mdHint: "Wiederherstellen: Easy Notes Card > Menü (⋮) > Markdown-Dateien importieren.",
     mdCategories: "Kategorien",
     mdColor: "Farbe",
     mdReminder: "Erinnerung",
     showMore: "{n} weitere anzeigen",
     showLess: "Weniger anzeigen",
+    // Papierkorb, Archiv, Verlauf
+    undo: "Rückgängig",
+    trashed: "{n} in den Papierkorb gelegt.",
+    trash: "Papierkorb",
+    trashHint: "Gelöschte Notizen bleiben {d} Tage hier, danach werden sie endgültig gelöscht.",
+    trashEmpty: "Der Papierkorb ist leer.",
+    trashDaysLeft: ["noch 1 Tag", "noch {n} Tage"],
+    trashDeletedOn: "Gelöscht: {d}",
+    trashRestore: "Wiederherstellen",
+    trashForever: "Endgültig löschen",
+    trashClear: "Papierkorb leeren",
+    trashClearQ: "Wirklich alles endgültig löschen? Auch die Bilder dieser Notizen werden gelöscht.",
+    trashError: "Der Papierkorb ist nicht erreichbar. Es wurde nichts gelöscht.",
+    restored: "{n} wiederhergestellt.",
+    archive: "Archiv",
+    archiveAdd: "Archivieren",
+    archiveRemove: "Aus dem Archiv holen",
+    archived: "{n} archiviert.",
+    unarchived: "{n} aus dem Archiv geholt.",
+    archiveMode: "Archiv: {n}",
+    archiveBack: "Zurück zu den Notizen",
+    archiveEmpty: "Das Archiv ist leer.",
+    history: "Versionsverlauf",
+    historyEmpty: "Noch keine früheren Stände. Ab jetzt merkt sich die Card die letzten 10.",
+    historyRestore: "Diesen Stand wiederherstellen",
+    historyRestored: "Früherer Stand wiederhergestellt. Der bisherige Text liegt im Verlauf.",
+    historyError: "Der Versionsverlauf konnte nicht geladen werden.",
+    by: "von {u}",
+    editedTitle: "Zuletzt geändert: {d}",
+    justNow: "gerade eben",
+    // Notiz-Menü
+    noteMenu: "Weitere Funktionen",
+    pin: "Anheften",
+    unpin: "Lösen",
+    pinned: "Angeheftet",
+    read: "Lesemodus",
+    print: "Drucken / als PDF speichern",
+    printAll: "Alle drucken / als PDF speichern",
+    printApp: "Drucken geht in der Home-Assistant-App nicht. Öffne das Dashboard im Browser.",
+    printError: "Die Druckansicht konnte nicht geöffnet werden.",
+    qr: "QR-Code anzeigen",
+    qrHint: "Mit der Kamera oder einer QR-Code-App scannen: Der Notiztext landet auf dem Handy.",
+    qrCut: "Die Notiz ist für einen QR-Code zu lang. Er enthält nur den Anfang.",
+    prev: "Vorherige Notiz",
+    next: "Nächste Notiz",
+    // Vorlagen
+    templates: "Neue Notiz aus Vorlage",
+    tplBlank: "Leere Notiz",
+    tplSave: "Als Vorlage speichern",
+    tplSaved: "Vorlage „{c}“ gespeichert. Du findest sie neben „Neu“.",
+    tplOwn: "Eigene Vorlagen",
+    tplDelete: "Vorlage „{c}“ löschen",
+    tplError: "Die Vorlagen konnten nicht gespeichert werden.",
+    // Checklisten
+    taskProgress: "{d} von {t} erledigt",
+    taskHide: "Erledigte ausblenden",
+    taskShow: "Erledigte einblenden",
+    taskSort: "Erledigte ans Ende sortieren",
+    taskReset: "Alle Haken entfernen",
+    taskDrag: "Punkt verschieben (ziehen oder Pfeiltasten)",
+    // Sortieren und filtern
+    filters: "Sortieren und filtern",
+    sort: "Sortierung",
+    sorts: { manual: "Eigene Reihenfolge", created: "Neueste zuerst", updated: "Zuletzt geändert", reminder: "Nach Erinnerung", color: "Nach Farbe", alpha: "Alphabetisch" },
+    layoutPick: "Darstellung",
+    layoutMasonry: "Gestapelt (lückenlos)",
+    layoutCompact: "Kompakt (nur Titel)",
+    fReminder: "Mit Erinnerung",
+    fImages: "Mit Bildern",
+    fOpen: "Offene Punkte",
+    fPinned: "Angeheftet",
+    fColor: "Farbe: {c}",
+    fTag: "Schlagwort {c}",
+    fReset: "Zurücksetzen",
+    noFilterHits: "Keine Notiz passt zu diesem Filter.",
+    // Mehrfachauswahl
+    select: "Mehrere auswählen",
+    selCount: "{n} ausgewählt",
+    selAll: "Alle",
+    selDone: "Fertig",
+    selCat: "Kategorie …",
+    selCatAdd: "Kategorie hinzufügen",
+    selCatMove: "Verschieben nach (ersetzt andere)",
+    selCatNone: "Ohne Kategorie",
+    selColor: "Farbe …",
+    selExport: "Als Markdown exportieren",
+    // Live-Werte und Aktionen
+    liveMissing: "Entität {e} nicht gefunden",
+    actionRun: "Aktion ausführen: {a}",
+    actionSure: "{l} – sicher?",
+    actionDone: "Ausgeführt: {l}",
+    actionError: "Die Aktion {a} konnte nicht ausgeführt werden.",
+    insLive: "Live-Wert einer Entität einfügen",
+    insAction: "Knopf für eine Aktion einfügen",
+    insSearch: "Entität suchen (Name oder ID)",
+    insNone: "Keine Entität gefunden.",
+    insAttr: "Zustand",
+    insLabel: "Beschriftung",
+    insBtn: "Einfügen",
+    // Wiederholung und Kalender
+    repeat: "Wiederholen",
+    repeats: { none: "Nicht wiederholen", daily: "Täglich", weekdays: "Montag bis Freitag", weekly: "Wöchentlich", biweekly: "Alle 2 Wochen", monthly: "Monatlich", yearly: "Jährlich" },
+    nextRemind: "Nächste Erinnerung: {d}",
+    calHint: "Wird auch in den Kalender „{c}“ eingetragen.",
+    calError: "Der Termin konnte nicht in den Kalender eingetragen werden.",
+    calDelError: "Der Termin konnte nicht aus dem Kalender entfernt werden. Lösche ihn dort bitte von Hand.",
+    // Diashow
+    kiosk: "Diashow",
+    kioskEmpty: "Keine Notizen für die Diashow.",
+    kioskPause: "Anhalten",
+    kioskPlay: "Weiter abspielen",
+    kioskExit: "Diashow beenden",
+    menu: "Menü",
+    menuNotes: "Notizen",
     // Markdown und Editor
     editInline: "Zum Bearbeiten tippen",
     openEditor: "Im Editor öffnen",
@@ -511,7 +743,7 @@ const EASY_I18N = {
     importError: "The file could not be read.",
     importTooBig: "The file is too large (2 MB maximum).",
     mdExportedAt: "Exported on",
-    mdHint: "Restore: Easy Notes card > Back up and restore > Import Markdown files.",
+    mdHint: "Restore: Easy Notes card > Menu (⋮) > Import Markdown files.",
     mdCategories: "Categories",
     mdColor: "Color",
     mdReminder: "Reminder",
@@ -551,12 +783,191 @@ const EASY_I18N = {
       hr: "Divider",
       image: "Insert image (or paste a screenshot with Ctrl+V)",
     },
+    // Trash, archive, history
+    undo: "Undo",
+    trashed: "{n} moved to trash.",
+    trash: "Trash",
+    trashHint: "Deleted notes stay here for {d} days, then they are removed for good.",
+    trashEmpty: "The trash is empty.",
+    trashDaysLeft: ["1 day left", "{n} days left"],
+    trashDeletedOn: "Deleted: {d}",
+    trashRestore: "Restore",
+    trashForever: "Delete for good",
+    trashClear: "Empty trash",
+    trashClearQ: "Really delete everything for good? The images of these notes are deleted as well.",
+    trashError: "The trash cannot be reached. Nothing was deleted.",
+    restored: "{n} restored.",
+    archive: "Archive",
+    archiveAdd: "Archive",
+    archiveRemove: "Move out of archive",
+    archived: "{n} archived.",
+    unarchived: "{n} moved out of the archive.",
+    archiveMode: "Archive: {n}",
+    archiveBack: "Back to the notes",
+    archiveEmpty: "The archive is empty.",
+    history: "Version history",
+    historyEmpty: "No earlier versions yet. From now on the card remembers the last 10.",
+    historyRestore: "Restore this version",
+    historyRestored: "Earlier version restored. The previous text is in the history.",
+    historyError: "The version history could not be loaded.",
+    by: "by {u}",
+    editedTitle: "Last changed: {d}",
+    justNow: "just now",
+    // Note menu
+    noteMenu: "More options",
+    pin: "Pin",
+    unpin: "Unpin",
+    pinned: "Pinned",
+    read: "Reading mode",
+    print: "Print / save as PDF",
+    printAll: "Print all / save as PDF",
+    printApp: "Printing is not possible in the Home Assistant app. Open the dashboard in a browser.",
+    printError: "The print view could not be opened.",
+    qr: "Show QR code",
+    qrHint: "Scan it with the camera or a QR code app to get the note text on your phone.",
+    qrCut: "The note is too long for a QR code. It only contains the beginning.",
+    prev: "Previous note",
+    next: "Next note",
+    // Templates
+    templates: "New note from template",
+    tplBlank: "Blank note",
+    tplSave: "Save as template",
+    tplSaved: "Template “{c}” saved. You find it next to “New”.",
+    tplOwn: "Your templates",
+    tplDelete: "Delete template “{c}”",
+    tplError: "The templates could not be saved.",
+    // Checklists
+    taskProgress: "{d} of {t} done",
+    taskHide: "Hide completed",
+    taskShow: "Show completed",
+    taskSort: "Move completed to the end",
+    taskReset: "Uncheck all",
+    taskDrag: "Move item (drag or arrow keys)",
+    // Sort and filter
+    filters: "Sort and filter",
+    sort: "Sort by",
+    sorts: { manual: "My order", created: "Newest first", updated: "Last changed", reminder: "By reminder", color: "By color", alpha: "Alphabetical" },
+    layoutPick: "Layout",
+    layoutMasonry: "Stacked (no gaps)",
+    layoutCompact: "Compact (titles only)",
+    fReminder: "With reminder",
+    fImages: "With images",
+    fOpen: "Open items",
+    fPinned: "Pinned",
+    fColor: "Color: {c}",
+    fTag: "Tag {c}",
+    fReset: "Reset",
+    noFilterHits: "No note matches this filter.",
+    // Multi-select
+    select: "Select several",
+    selCount: "{n} selected",
+    selAll: "All",
+    selDone: "Done",
+    selCat: "Category …",
+    selCatAdd: "Add category",
+    selCatMove: "Move to (replaces others)",
+    selCatNone: "No category",
+    selColor: "Color …",
+    selExport: "Export as Markdown",
+    // Live values and actions
+    liveMissing: "Entity {e} not found",
+    actionRun: "Run action: {a}",
+    actionSure: "{l} – sure?",
+    actionDone: "Done: {l}",
+    actionError: "The action {a} could not be run.",
+    insLive: "Insert live value of an entity",
+    insAction: "Insert button for an action",
+    insSearch: "Search entity (name or ID)",
+    insNone: "No entity found.",
+    insAttr: "State",
+    insLabel: "Label",
+    insBtn: "Insert",
+    // Repeat and calendar
+    repeat: "Repeat",
+    repeats: { none: "Do not repeat", daily: "Daily", weekdays: "Monday to Friday", weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly", yearly: "Yearly" },
+    nextRemind: "Next reminder: {d}",
+    calHint: "Also added to the calendar “{c}”.",
+    calError: "The event could not be added to the calendar.",
+    calDelError: "The event could not be removed from the calendar. Please delete it there.",
+    // Slideshow
+    kiosk: "Slideshow",
+    kioskEmpty: "No notes for the slideshow.",
+    kioskPause: "Pause",
+    kioskPlay: "Resume",
+    kioskExit: "End slideshow",
+    menu: "Menu",
+    menuNotes: "Notes",
     nNotes: ["1 note", "{n} notes"],
     nCats: ["1 category", "{n} categories"],
     colors: { yellow: "Yellow", orange: "Orange", pink: "Pink", purple: "Purple", blue: "Blue", teal: "Teal", green: "Green", grey: "Grey" },
     colorCustom: "Custom color",
   },
 };
+
+// Mitgelieferte Vorlagen
+const EASY_TEMPLATES = {
+  de: [
+    { icon: "shopping", name: "Einkaufsliste", color: "green", text: "# Einkaufsliste\n\n- [ ] Brot\n- [ ] Milch\n- [ ] Obst und Gemüse\n- [ ] " },
+    {
+      icon: "week",
+      name: "Wochenplan",
+      color: "blue",
+      text: "# Wochenplan KW {kw}\n\n| Tag | Was steht an? |\n|---|---|\n| Mo | |\n| Di | |\n| Mi | |\n| Do | |\n| Fr | |\n| Sa | |\n| So | |",
+    },
+    {
+      icon: "service",
+      name: "Wartungsprotokoll",
+      color: "orange",
+      text: "# Wartungsprotokoll\n\n**Gerät:** \n**Letzte Wartung:** {datum}\n\n- [ ] Filter reinigen\n- [ ] Sichtprüfung\n- [ ] Funktion testen\n\n**Bemerkung:** ",
+    },
+  ],
+  en: [
+    { icon: "shopping", name: "Shopping list", color: "green", text: "# Shopping list\n\n- [ ] Bread\n- [ ] Milk\n- [ ] Fruit and vegetables\n- [ ] " },
+    {
+      icon: "week",
+      name: "Weekly plan",
+      color: "blue",
+      text: "# Weekly plan, week {week}\n\n| Day | What's on? |\n|---|---|\n| Mon | |\n| Tue | |\n| Wed | |\n| Thu | |\n| Fri | |\n| Sat | |\n| Sun | |",
+    },
+    {
+      icon: "service",
+      name: "Maintenance log",
+      color: "orange",
+      text: "# Maintenance log\n\n**Device:** \n**Last service:** {date}\n\n- [ ] Clean filter\n- [ ] Visual check\n- [ ] Test function\n\n**Remarks:** ",
+    },
+  ],
+};
+
+// Druckansicht (unabhängig vom Theme, immer dunkle Schrift auf Weiß)
+const EASY_PRINT_COLORS = {
+  yellow: "#facc15", orange: "#fb923c", pink: "#f472b6", purple: "#a78bfa",
+  blue: "#38bdf8", teal: "#2dd4bf", green: "#4ade80", grey: "#9ca3af",
+};
+const EASY_PRINT_CSS = `
+  @page { margin: 16mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font: 11.5pt/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; background: #fff; overflow-wrap: anywhere; }
+  h1.doc { margin: 0 0 14px; font-size: 20pt; }
+  article { margin: 0 0 18px; padding: 4px 0 6px 14px; border-left: 5px solid var(--c); }
+  h1, h2, h3, h4, h5, h6, .note-title { margin: 6px 0; line-height: 1.25; break-after: avoid; }
+  h1 { font-size: 17pt; } h2 { font-size: 14.5pt; } h3 { font-size: 12.5pt; }
+  .note-title { font-size: 14.5pt; font-weight: 700; padding-bottom: 4px; border-bottom: 1px solid #ccc; }
+  p, ul, ol, pre, blockquote, .table-wrap { margin: 0 0 8px; }
+  ul, ol { padding-left: 22px; }
+  li { break-inside: avoid; }
+  li.task { list-style: none; margin-left: -20px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; }
+  li.task > ul, li.task > ol { grid-column: 2; }
+  li.task input { margin: 4px 0 0; }
+  li.task.done > span { text-decoration: line-through; color: #666; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; background: #f0f0f0; padding: 1px 4px; border-radius: 4px; }
+  pre { padding: 8px 10px; background: #f4f4f4; border-radius: 6px; white-space: pre-wrap; } pre code { padding: 0; background: none; }
+  blockquote { padding-left: 10px; border-left: 3px solid #bbb; color: #444; }
+  table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #bbb; padding: 4px 8px; text-align: left; vertical-align: top; min-height: 1.6em; }
+  hr { border: none; border-top: 1px solid #ccc; } a { color: inherit; }
+  img { max-width: 100%; max-height: 200mm; break-inside: avoid; }
+  button { font: inherit; color: inherit; background: none; border: none; padding: 0; } .live { font-weight: 600; }
+  footer { margin-top: 6px; font-size: 9pt; color: #666; }
+`;
 
 function easyUid() {
   try {
@@ -798,6 +1209,10 @@ function easyNoteFromFile(src, path = "") {
     const pos = Number(meta.position);
     if (Number.isFinite(pos)) note._pos = pos;
     if (Array.isArray(meta.visible_to)) note.visible_to = meta.visible_to;
+    for (const k of EASY_EXTRA_FIELDS) {
+      const v = meta[k];
+      if (typeof v === "string" && v) note[k] = v === "true" ? true : k === "repeat_day" ? Number(v) : v;
+    }
     return note;
   }
   let text = body.replace(/^\s*\n/, "").replace(/\s+$/, "");
@@ -1031,9 +1446,10 @@ function easyImage(alt, url) {
 }
 
 function easyMdInline(text, parent) {
-  // 1 Escape, 2/3 Code, 4/5 Link, 6/7 Fett, 8 Durchgestrichen, 9/10 Kursiv, 11 URL, 12/13 Bild
+  // 1 Escape, 2/3 Code, 4/5 Link, 6/7 Fett, 8 Durchgestrichen, 9/10 Kursiv, 11 URL, 12/13 Bild,
+  // 14/15 Live-Wert, 16 Schlagwort
   const re =
-    /\\([\\`*_{}[\]()#+\-.!~|>])|(`+)([^`]|[^`][\s\S]*?[^`])\2(?!`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(\*\*|__)(?=\S)([\s\S]*?\S)\6|~~(?=\S)([\s\S]*?\S)~~|(\*|_)(?=\S)([\s\S]*?\S)\9|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]])|!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+    /\\([\\`*_{}[\]()#+\-.!~|>])|(`+)([^`]|[^`][\s\S]*?[^`])\2(?!`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(\*\*|__)(?=\S)([\s\S]*?\S)\6|~~(?=\S)([\s\S]*?\S)~~|(\*|_)(?=\S)([\s\S]*?\S)\9|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]])|!\[([^\]\n]*)\]\(([^)\s]+)\)|\{\{\s*([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?:\.([A-Za-z0-9_]+))?\s*\}\}|#([\p{L}_][\p{L}\p{N}_/-]{0,39})/gu;
   const push = (t) => {
     if (t) parent.appendChild(document.createTextNode(t));
   };
@@ -1052,6 +1468,11 @@ function easyMdInline(text, parent) {
         continue;
       }
     }
+    // Schlagwort nur am Wortanfang, nicht in Links und nicht bei Farbwerten (#ff5722)
+    if (m[16] !== undefined && ((start > 0 && !/[\s([,;:>"'*_~]/.test(text[start - 1])) || parent.closest("a") || !easyIsTag(m[16]))) {
+      re.lastIndex = start + 1;
+      continue;
+    }
     push(text.slice(last, start));
     if (m[1] !== undefined) {
       push(m[1]);
@@ -1061,7 +1482,16 @@ function easyMdInline(text, parent) {
       c.textContent = v.length > 2 && v.startsWith(" ") && v.endsWith(" ") ? v.slice(1, -1) : v;
       parent.appendChild(c);
     } else if (m[4] !== undefined) {
-      if (EASY_MD_SAFE_URL.test(m[5])) {
+      const act = easyAction(m[5]);
+      if (act) {
+        // Knopf für eine HA-Aktion, ausgeführt von der Card (_runAction)
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "md-action";
+        b.dataset.action = m[5];
+        b.textContent = easyPlain(m[4]);
+        parent.appendChild(b);
+      } else if (EASY_MD_SAFE_URL.test(m[5])) {
         const a = easyLink(m[5]);
         easyMdInline(m[4], a);
         parent.appendChild(a);
@@ -1088,6 +1518,22 @@ function easyMdInline(text, parent) {
       const im = easyImage(m[12], m[13]);
       if (im) parent.appendChild(im);
       else push(m[12]); // unsichere Adresse: nur der Alternativtext
+    } else if (m[14] !== undefined) {
+      // Live-Wert: den Zustand trägt die Card ein (_fillLive)
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "live";
+      b.dataset.entity = m[14];
+      if (m[15]) b.dataset.attr = m[15];
+      b.textContent = m[14];
+      parent.appendChild(b);
+    } else if (m[16] !== undefined) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "md-tag";
+      b.dataset.tag = m[16];
+      b.textContent = `#${m[16]}`;
+      parent.appendChild(b);
     }
     last = end;
   }
@@ -1212,6 +1658,7 @@ function easyMdList(lines, map, i, parent, opts) {
     if (tm) {
       const done = tm[1] !== " ";
       li.className = "task" + (done ? " done" : "");
+      li.dataset.line = it.line + (opts.base || 0);
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = done;
@@ -1220,6 +1667,7 @@ function easyMdList(lines, map, i, parent, opts) {
       target = document.createElement("span");
       li.append(cb, target);
       easyMdInline(tm[2] || "", target);
+      if (opts.grip) li.insertBefore(opts.grip(), target.nextSibling); // Griff zum Umsortieren
     } else {
       easyMdInline(it.text, li);
     }
@@ -1303,6 +1751,394 @@ function easyMdBlocks(lines, map, parent, opts) {
   }
 }
 
+// Erste Zeile als Überschrift (note_title): nicht bei Listen, Checklisten, Code, Tabellen,
+// Zitaten, Trennlinien oder einer Zeile, die nur aus einem Bild besteht
+function easyTitleLine(line) {
+  const l = String(line || "");
+  if (!l.trim()) return false;
+  if (/^\s*(```|~~~)/.test(l)) return false;
+  if (/^\s*([-*+]|\d+[.)])\s/.test(l)) return false;
+  if (/^\s*[>|]/.test(l)) return false;
+  if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) return false;
+  if (/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(l)) return false;
+  return true;
+}
+
+// ---------- Checklisten, Schlagwörter, Wiederholung ----------
+const EASY_TASK_RE = /^((?:\s*>\s?)*\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]/;
+const EASY_FENCE_RE = /^\s{0,3}(?:```|~~~)/;
+
+// Checklisten-Stand einer Notiz (ohne Codeblöcke)
+function easyTasks(text) {
+  let total = 0;
+  let done = 0;
+  let fence = false;
+  for (const l of String(text || "").split("\n")) {
+    if (EASY_FENCE_RE.test(l)) fence = !fence;
+    const m = !fence && EASY_TASK_RE.exec(l);
+    if (!m) continue;
+    total++;
+    if (m[2] !== " ") done++;
+  }
+  return { total, done, open: total - done };
+}
+
+// Ein Hex-Farbwert wie #ff5722 ist kein Schlagwort
+function easyIsTag(t) {
+  return !(/^[0-9a-f]{6}$/i.test(t) && /\d/.test(t));
+}
+
+// #Schlagwörter im Text (ohne Code, Links und Adressen)
+function easyTags(text) {
+  const src = String(text || "")
+    .replace(/^\s{0,3}(```|~~~)[\s\S]*?(?:^\s{0,3}\1.*$|$(?![\s\S]))/gm, " ")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/\]\([^)\s]*\)/g, "] ")
+    .replace(/https?:\/\/\S+/g, " ");
+  const out = new Map();
+  for (const m of src.matchAll(/(?:^|[\s([,;:>"'*_~])#([\p{L}_][\p{L}\p{N}_/-]{0,39})/gu)) {
+    const k = m[1].toLowerCase();
+    if (easyIsTag(m[1]) && !out.has(k)) out.set(k, m[1]);
+  }
+  return [...out.values()];
+}
+
+// Punkte auf derselben Ebene derselben Liste: [{ start, end }] (end exklusiv, mit Unterpunkten)
+function easyListBlocks(lines, line) {
+  const flat = (i) => String(lines[i] ?? "").replace(/\t/g, "    ");
+  const item = (i) => {
+    const l = flat(i);
+    const m = MD_LIST.exec(l);
+    return m && !MD_HR.test(l) ? m[1].length : -1;
+  };
+  const indent = item(line);
+  if (indent < 0) return [];
+  const cont = (i) => !!flat(i).trim() && /^\s{2,}/.test(flat(i)) && !MD_FENCE.test(flat(i));
+  let first = line;
+  for (let i = line - 1; i >= 0; i--) {
+    const ind = item(i);
+    if (ind >= 0 && ind < indent) break;
+    if (ind === indent) first = i;
+    else if (ind < 0 && !cont(i)) break;
+  }
+  const out = [];
+  let i = first;
+  for (; i < lines.length; i++) {
+    const ind = item(i);
+    if (ind >= 0 && ind < indent) break;
+    if (ind < 0 && !cont(i)) break;
+    if (ind === indent) {
+      if (out.length) out[out.length - 1].end = i;
+      out.push({ start: i, end: i + 1 });
+    }
+  }
+  if (out.length) out[out.length - 1].end = i;
+  return out;
+}
+
+// Blöcke in neuer Reihenfolge zusammensetzen; Nummern nummerierter Listen bleiben an ihrem Platz
+function easyJoinBlocks(chunks, order) {
+  const NUM = /^(\s*)(\d{1,9})([.)])(?=\s)/;
+  const nums = chunks.map((c) => NUM.exec(c[0]));
+  return order.flatMap((from, to) => {
+    const c = [...chunks[from]];
+    if (nums[from] && nums[to]) c[0] = c[0].replace(NUM, (m, sp, n, d) => `${sp}${nums[to][2]}${d}`);
+    return c;
+  });
+}
+
+// Erledigte Punkte in jeder Liste (auch in Unterlisten) ans Ende stellen
+function easySortDone(lines) {
+  const out = [];
+  let fence = false;
+  let i = 0;
+  while (i < lines.length) {
+    if (EASY_FENCE_RE.test(lines[i])) fence = !fence;
+    const blocks = fence ? [] : easyListBlocks(lines, i);
+    if (!blocks.length || blocks[0].start !== i) {
+      out.push(lines[i++]);
+      continue;
+    }
+    const chunks = blocks.map((b) => [lines[b.start], ...easySortDone(lines.slice(b.start + 1, b.end))]);
+    const done = (c) => {
+      const m = EASY_TASK_RE.exec(c[0]);
+      return !!m && m[2] !== " ";
+    };
+    const idx = chunks.map((_, k) => k);
+    out.push(...easyJoinBlocks(chunks, [...idx.filter((k) => !done(chunks[k])), ...idx.filter((k) => done(chunks[k]))]));
+    i = blocks[blocks.length - 1].end;
+  }
+  return out;
+}
+
+// Nächster Termin einer Wiederholung. day = gewünschter Monatstag (31. -> im Februar der letzte Tag)
+function easyAddRepeat(d, repeat, day) {
+  const n = new Date(d);
+  const want = day || n.getDate();
+  const inMonth = (y, m) => {
+    n.setDate(1);
+    n.setFullYear(y, m, Math.min(want, new Date(y, m + 1, 0).getDate()));
+  };
+  if (repeat === "daily") n.setDate(n.getDate() + 1);
+  else if (repeat === "weekdays") {
+    do n.setDate(n.getDate() + 1);
+    while (n.getDay() === 0 || n.getDay() === 6);
+  } else if (repeat === "weekly") n.setDate(n.getDate() + 7);
+  else if (repeat === "biweekly") n.setDate(n.getDate() + 14);
+  else if (repeat === "monthly") {
+    const t = new Date(n.getFullYear(), n.getMonth() + 1, 1);
+    inMonth(t.getFullYear(), t.getMonth());
+  } else if (repeat === "yearly") inMonth(n.getFullYear() + 1, n.getMonth());
+  else return null;
+  return n;
+}
+
+function easyNextRemind(base, repeat, day, now = Date.now()) {
+  let d = new Date(base);
+  if (isNaN(d.getTime()) || !EASY_REPEATS.includes(repeat)) return null;
+  for (let i = 0; i < 20000; i++) {
+    d = easyAddRepeat(d, repeat, day);
+    if (d.getTime() > now) return d;
+  }
+  return null;
+}
+
+// Wiederholung als Kalender-Regel (RFC 5545)
+function easyRrule(repeat, day) {
+  const mday = day > 28 ? `;BYMONTHDAY=${Array.from({ length: day - 27 }, (_, i) => 28 + i).join(",")};BYSETPOS=-1` : "";
+  return {
+    daily: "FREQ=DAILY",
+    weekdays: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+    weekly: "FREQ=WEEKLY",
+    biweekly: "FREQ=WEEKLY;INTERVAL=2",
+    monthly: `FREQ=MONTHLY${mday}`,
+    yearly: "FREQ=YEARLY",
+  }[repeat];
+}
+
+// Aktion aus einem Notiz-Link: action:light.turn_on:light.flur?brightness_pct=50
+function easyAction(url) {
+  const m = /^action:([a-z_][a-z0-9_]*)\.([a-z0-9_]+)(?::([a-z0-9_.,]+))?(?:\?(.*))?$/.exec(String(url || ""));
+  if (!m) return null;
+  const data = {};
+  for (const [k, v] of new URLSearchParams(m[4] || "")) {
+    data[k] = /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v === "true" ? true : v === "false" ? false : v;
+  }
+  const ids = (m[3] || "").split(",").filter(Boolean);
+  return { domain: m[1], service: m[2], data, target: ids.length ? { entity_id: ids.length === 1 ? ids[0] : ids } : undefined };
+}
+
+// ==========================================
+// QR-CODE: Byte-Modus, Fehlerkorrektur L, Versionen 1–25, ohne Bibliothek
+// ==========================================
+const EASY_QR_ECC = [0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26];
+const EASY_QR_BLOCKS = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12];
+
+function easyQrRaw(v) {
+  let r = (16 * v + 128) * v + 64;
+  if (v >= 2) {
+    const a = Math.floor(v / 7) + 2;
+    r -= (25 * a - 10) * a - 55;
+    if (v >= 7) r -= 36;
+  }
+  return r;
+}
+
+// bytes -> Matrix (true = dunkel) oder null, wenn zu lang
+function easyQr(bytes) {
+  let v = 1;
+  let cap = 0;
+  for (; v <= 25; v++) {
+    cap = Math.floor(easyQrRaw(v) / 8) - EASY_QR_ECC[v] * EASY_QR_BLOCKS[v];
+    if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= cap * 8) break;
+  }
+  if (v > 25) return null;
+
+  // Datenstrom
+  const bits = [];
+  const put = (val, n) => {
+    for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1);
+  };
+  put(4, 4);
+  put(bytes.length, v < 10 ? 8 : 16);
+  for (const b of bytes) put(b, 8);
+  put(0, Math.min(4, cap * 8 - bits.length));
+  while (bits.length % 8) bits.push(0);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  for (let pad = 0xec; data.length < cap; pad ^= 0xec ^ 0x11) data.push(pad);
+
+  // Fehlerkorrektur (Reed-Solomon über GF(256))
+  const mul = (x, y) => {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) {
+      z = (z << 1) ^ ((z >>> 7) * 0x11d);
+      z ^= ((y >>> i) & 1) * x;
+    }
+    return z;
+  };
+  const eccLen = EASY_QR_ECC[v];
+  const gen = new Array(eccLen).fill(0);
+  gen[eccLen - 1] = 1;
+  let root = 1;
+  for (let i = 0; i < eccLen; i++) {
+    for (let j = 0; j < eccLen; j++) {
+      gen[j] = mul(gen[j], root);
+      if (j + 1 < eccLen) gen[j] ^= gen[j + 1];
+    }
+    root = mul(root, 2);
+  }
+  const blocks = EASY_QR_BLOCKS[v];
+  const raw = Math.floor(easyQrRaw(v) / 8);
+  const shortLen = Math.floor(raw / blocks) - eccLen;
+  const shortCount = blocks - (raw % blocks);
+  const parts = [];
+  for (let b = 0, k = 0; b < blocks; b++) {
+    const dat = data.slice(k, k + shortLen + (b < shortCount ? 0 : 1));
+    k += dat.length;
+    const ecc = new Array(eccLen).fill(0);
+    for (const x of dat) {
+      const f = x ^ ecc.shift();
+      ecc.push(0);
+      gen.forEach((g, i) => (ecc[i] ^= mul(g, f)));
+    }
+    parts.push({ dat, ecc });
+  }
+  const words = [];
+  for (let i = 0; i <= shortLen; i++) for (const p of parts) if (i < p.dat.length) words.push(p.dat[i]);
+  for (let i = 0; i < eccLen; i++) for (const p of parts) words.push(p.ecc[i]);
+
+  // Muster zeichnen
+  const size = v * 4 + 17;
+  const m = Array.from({ length: size }, () => new Array(size).fill(false));
+  const fix = Array.from({ length: size }, () => new Array(size).fill(false));
+  const set = (x, y, d) => {
+    m[y][x] = !!d;
+    fix[y][x] = true;
+  };
+  for (let i = 0; i < size; i++) {
+    set(6, i, i % 2 === 0);
+    set(i, 6, i % 2 === 0);
+  }
+  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy));
+        const x = cx + dx;
+        const y = cy + dy;
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    }
+  }
+  if (v > 1) {
+    const n = Math.floor(v / 7) + 2;
+    const step = Math.floor((v * 8 + n * 3 + 5) / (n * 4 - 4)) * 2;
+    const pos = [6];
+    for (let p = size - 7; pos.length < n; p -= step) pos.splice(1, 0, p);
+    pos.forEach((ax, i) =>
+      pos.forEach((ay, j) => {
+        if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) return;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      })
+    );
+  }
+  if (v >= 7) {
+    let rem = v;
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const ver = (v << 12) | rem;
+    for (let i = 0; i < 18; i++) {
+      const a = size - 11 + (i % 3);
+      const b = Math.floor(i / 3);
+      set(a, b, (ver >>> i) & 1);
+      set(b, a, (ver >>> i) & 1);
+    }
+  }
+  const format = (mask) => {
+    const d = (1 << 3) | mask; // Stufe L
+    let rem = d;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const f = ((d << 10) | rem) ^ 0x5412;
+    const bit = (i) => (f >>> i) & 1;
+    for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6));
+    set(8, 8, bit(7));
+    set(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+    set(8, size - 8, 1);
+  };
+  format(0);
+  let k = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j;
+        const y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (fix[y][x] || k >= words.length * 8) continue;
+        m[y][x] = !!((words[k >>> 3] >>> (7 - (k & 7))) & 1);
+        k++;
+      }
+    }
+  }
+
+  // Beste Maske wählen
+  const masks = [
+    (x, y) => (x + y) % 2,
+    (x, y) => y % 2,
+    (x) => x % 3,
+    (x, y) => (x + y) % 3,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
+    (x, y) => ((x * y) % 2) + ((x * y) % 3),
+    (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2,
+    (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2,
+  ];
+  const apply = (f) => {
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fix[y][x] && f(x, y) === 0) m[y][x] = !m[y][x];
+  };
+  const penalty = () => {
+    let p = 0;
+    let dark = 0;
+    for (const get of [(a, b) => m[a][b], (a, b) => m[b][a]]) {
+      for (let a = 0; a < size; a++) {
+        let run = 0;
+        let hist = 0;
+        for (let b = 0; b < size; b++) {
+          const c = get(a, b);
+          run = b && c === get(a, b - 1) ? run + 1 : 1;
+          if (run === 5) p += 3;
+          else if (run > 5) p++;
+          hist = ((hist << 1) | (c ? 1 : 0)) & 0x7ff;
+          if (b >= 10 && (hist === 0x5d0 || hist === 0x05d)) p += 40;
+        }
+      }
+    }
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (m[y][x]) dark++;
+        if (x && y && m[y][x] === m[y][x - 1] && m[y][x] === m[y - 1][x] && m[y][x] === m[y - 1][x - 1]) p += 3;
+      }
+    }
+    return p + Math.floor(Math.abs((dark * 20) / (size * size) - 10)) * 10;
+  };
+  let best = 0;
+  let min = Infinity;
+  masks.forEach((f, i) => {
+    apply(f);
+    format(i);
+    const p = penalty();
+    if (p < min) {
+      min = p;
+      best = i;
+    }
+    apply(f);
+  });
+  apply(masks[best]);
+  format(best);
+  return m;
+}
+
 // opts.onToggle(zeile): macht Checklisten-Kästchen anklickbar
 function easyMdRender(src, opts = {}) {
   const lines = String(src || "")
@@ -1345,6 +2181,7 @@ const EASY_EDITOR_I18N = {
     show_search: "Suchfeld anzeigen",
     show_categories: "Kategorie-Leiste anzeigen",
     show_count: "Anzahl der Notizen anzeigen",
+    note_title: "Erste Zeile als Überschrift",
     board_wrap: "Board: Karten umbrechen statt seitlich scrollen",
     show_all_notes: "Alle Notizen anzeigen",
     max_notes: "Anzahl sichtbarer Notizen",
@@ -1368,6 +2205,37 @@ const EASY_EDITOR_I18N = {
       "Aus: Die Card zeigt nur die ersten Notizen. Die übrigen erreichst du über „weitere anzeigen“, die Suche, die Kategorien und die Netzansicht.",
     helper_max_notes: "Es zählen die ersten Notizen in deiner Reihenfolge. Neue Notizen stehen oben.",
     helper_show_count: "Zeigt die Summe aller Notizen neben dem Titel. Bei Suche oder Kategorie-Filter: gefundene / alle.",
+    helper_note_title: "Die erste Zeile jeder Notiz erscheint als Überschrift mit Trennlinie. Sie bleibt beim Scrollen langer Notizen oben stehen.",
+    kiosk: "Diashow (Wandtablet)",
+    days: "Tage",
+    g_view: "Ansicht",
+    g_note: "Notizen",
+    g_remind: "Erinnerungen",
+    g_kiosk: "Diashow (Wandtablet)",
+    g_use: "Bedienung",
+    layout: "Darstellung der Notizen",
+    sort_by: "Sortierung",
+    show_filters: "Knopf „Sortieren und filtern“ anzeigen",
+    sticky_look: "Haftnotiz-Optik",
+    checklist_tools: "Checklisten: Fortschritt und Werkzeuge",
+    hashtags: "#Schlagwörter anklickbar machen",
+    show_edited_by: "Zeigen, wer zuletzt geändert hat",
+    note_history: "Versionsverlauf pro Notiz",
+    trash_days: "Papierkorb: gelöschte Notizen aufheben",
+    reminder_calendar: "Erinnerungen in Kalender eintragen",
+    kiosk_seconds: "Anzeigedauer pro Notiz",
+    kiosk_category: "Nur Notizen dieser Kategorie",
+    shortcuts: "Tastenkürzel (N = neue Notiz, / = Suche)",
+    swipe_actions: "Wischen auf dem Touchscreen",
+    helper_layout: "Gilt als Vorgabe. In der Card kann jeder Browser umschalten. Die Listenansicht gibt es nur auf breiten Cards.",
+    helper_sort_by: "Angeheftete Notizen stehen immer oben. Verschieben per Drag & Drop geht nur in der eigenen Reihenfolge.",
+    helper_sticky_look: "Handschrift, kräftigere Farben und leicht schräge Zettel. Welche Handschrift erscheint, hängt vom Gerät ab.",
+    helper_checklist_tools: "Fortschrittsbalken, Erledigte ausblenden oder ans Ende sortieren, Punkte per Griff verschieben.",
+    helper_note_history: "Die letzten 10 Stände jeder Notiz lassen sich im Menü der Notiz ansehen und zurückholen.",
+    helper_trash_days: "0 = ohne Papierkorb, Notizen werden sofort endgültig gelöscht.",
+    helper_reminder_calendar: "Legt zu jeder neuen Erinnerung einen Termin an (z. B. in „Lokaler Kalender“). Damit funktionieren auch Automationen ohne offenes Dashboard.",
+    helper_kiosk_category: "Leer = alle Notizen. Die Diashow startest du über das Menü der Card oder mit der Startansicht „Diashow“.",
+    helper_swipe_actions: "Nach links = archivieren, nach rechts = löschen. Beides lässt sich rückgängig machen (Löschen nur mit Papierkorb).",
     helper_board_wrap: "Alle Karten einer Kategorie stehen untereinander in mehreren Reihen – praktisch auf dem Handy.",
   },
   en: {
@@ -1385,6 +2253,7 @@ const EASY_EDITOR_I18N = {
     show_search: "Show search field",
     show_categories: "Show category bar",
     show_count: "Show number of notes",
+    note_title: "First line as heading",
     board_wrap: "Board: wrap cards instead of scrolling sideways",
     show_all_notes: "Show all notes",
     max_notes: "Number of visible notes",
@@ -1407,6 +2276,37 @@ const EASY_EDITOR_I18N = {
       "Off: the card only shows the first notes. Reach the others with “show more”, search, categories and the graph view.",
     helper_max_notes: "Counts the first notes in your order. New notes appear at the top.",
     helper_show_count: "Shows the total number of notes next to the title. While searching or filtering: found / all.",
+    helper_note_title: "The first line of every note is shown as a heading with a divider. It stays on top while scrolling long notes.",
+    kiosk: "Slideshow (wall tablet)",
+    days: "days",
+    g_view: "View",
+    g_note: "Notes",
+    g_remind: "Reminders",
+    g_kiosk: "Slideshow (wall tablet)",
+    g_use: "Operation",
+    layout: "Layout of the notes",
+    sort_by: "Sort by",
+    show_filters: "Show “Sort and filter” button",
+    sticky_look: "Sticky note look",
+    checklist_tools: "Checklists: progress and tools",
+    hashtags: "Make #hashtags clickable",
+    show_edited_by: "Show who made the last change",
+    note_history: "Version history per note",
+    trash_days: "Trash: keep deleted notes for",
+    reminder_calendar: "Add reminders to calendar",
+    kiosk_seconds: "Display time per note",
+    kiosk_category: "Only notes of this category",
+    shortcuts: "Keyboard shortcuts (N = new note, / = search)",
+    swipe_actions: "Swipe on touch screens",
+    helper_layout: "This is the default. Every browser can switch in the card. The list view is only available on wide cards.",
+    helper_sort_by: "Pinned notes are always on top. Moving by drag & drop only works in your own order.",
+    helper_sticky_look: "Handwriting, stronger colors and slightly tilted notes. The handwriting font depends on the device.",
+    helper_checklist_tools: "Progress bar, hide completed items or move them to the end, reorder items with a handle.",
+    helper_note_history: "View and restore the last 10 versions of every note from the note menu.",
+    helper_trash_days: "0 = no trash, notes are deleted for good right away.",
+    helper_reminder_calendar: "Creates an event for every new reminder (e.g. in “Local calendar”). This also allows automations without an open dashboard.",
+    helper_kiosk_category: "Empty = all notes. Start the slideshow from the card menu or with the start view “Slideshow”.",
+    helper_swipe_actions: "Left = archive, right = delete. Both can be undone (deleting only with the trash enabled).",
     helper_board_wrap: "All cards of a category are shown in several rows – handy on a phone.",
   },
 };
@@ -1444,6 +2344,15 @@ class EasyNotesCardEditor extends HTMLElement {
         selector: { number: { min: 1, max: 200, step: 1, mode: "box" } },
       });
     }
+    const tc = EASY_I18N[this._lang()];
+    const bool = (name) => ({ name, selector: { boolean: {} } });
+    const number = (name, min, max, unit) => ({ name, selector: { number: { min, max, step: 1, mode: "box", unit_of_measurement: unit } } });
+    const choice = (name, opts) => ({
+      name,
+      selector: { select: { mode: "dropdown", options: opts.map(([value, label]) => ({ value, label })) } },
+    });
+    // Aufklappbare Gruppen; ohne Namen bleiben die Werte in der Konfiguration auf oberster Ebene
+    const group = (title, iconPath, schema) => ({ type: "expandable", name: "", title: t[title], iconPath, schema });
     return [
       { name: "title", selector: { text: {} } },
       {
@@ -1467,12 +2376,19 @@ class EasyNotesCardEditor extends HTMLElement {
           },
         },
       },
-      { name: "show_search", selector: { boolean: {} } },
-      { name: "show_categories", selector: { boolean: {} } },
-      { name: "show_count", selector: { boolean: {} } },
-      { name: "board_wrap", selector: { boolean: {} } },
-      ...limitFields,
-      {
+      group("g_view", mdiViewGridOutline, [
+        choice("layout", EASY_LAYOUTS.map((v) => [v, { tiles: tc.layoutTiles, masonry: tc.layoutMasonry, compact: tc.layoutCompact, list: tc.layoutList }[v]])),
+        choice("sort_by", EASY_SORTS.map((v) => [v, tc.sorts[v]])),
+        ...limitFields,
+        bool("show_search"),
+        bool("show_filters"),
+        bool("show_categories"),
+        bool("show_count"),
+        bool("board_wrap"),
+        bool("sticky_look"),
+      ]),
+      group("g_note", mdiNoteTextOutline, [
+        {
         name: "note_color",
         selector: {
           select: {
@@ -1486,13 +2402,25 @@ class EasyNotesCardEditor extends HTMLElement {
         },
       },
       // Eigene Farbe: Farbfeld von Home Assistant, gespeichert als #rrggbb
-      ...(data.note_color === "custom" ? [{ name: "note_color_custom", selector: { color_rgb: {} } }] : []),
-      { name: "reminders", selector: { boolean: {} } },
-      { name: "sidebar_notification", selector: { boolean: {} } },
-      {
-        name: "snooze_minutes",
-        selector: { number: { min: 1, max: 1440, step: 1, mode: "box", unit_of_measurement: "min" } },
-      },
+        ...(data.note_color === "custom" ? [{ name: "note_color_custom", selector: { color_rgb: {} } }] : []),
+        bool("note_title"),
+        bool("checklist_tools"),
+        bool("hashtags"),
+        ...(data.storage === "shared" ? [bool("show_edited_by")] : []),
+        bool("note_history"),
+        number("trash_days", 0, 365, t.days),
+      ]),
+      group("g_remind", mdiBellOutline, [
+        bool("reminders"),
+        bool("sidebar_notification"),
+        number("snooze_minutes", 1, 1440, "min"),
+        { name: "reminder_calendar", selector: { entity: { filter: [{ domain: "calendar" }] } } },
+      ]),
+      group("g_kiosk", mdiPlayBoxOutline, [
+        number("kiosk_seconds", 2, 600, "s"),
+        { name: "kiosk_category", selector: { text: {} } },
+      ]),
+      group("g_use", mdiGestureTapButton, [bool("shortcuts"), bool("swipe_actions")]),
     ];
   }
 
@@ -1517,7 +2445,7 @@ class EasyNotesCardEditor extends HTMLElement {
     this._form.hass = this._hass;
     this._form.data = data;
     this._form.schema = this._schema(data);
-    this._form.computeLabel = (schema) => t[schema.name] || schema.name;
+    this._form.computeLabel = (schema) => schema.title || t[schema.name] || schema.name;
     this._form.computeHelper = (schema) => t[`helper_${schema.name}`] || "";
   }
 
@@ -1533,6 +2461,7 @@ class EasyNotesCardEditor extends HTMLElement {
       value.note_color = `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))).toString(16).padStart(2, "0")).join("")}`;
     }
     delete value.note_color_custom;
+    for (const k of ["reminder_calendar", "kiosk_category"]) if (!value[k]) value[k] = "";
     if (showAll === true) {
       value.max_notes = 0;
     } else if (showAll === false && !(value.max_notes > 0)) {
@@ -1772,14 +2701,14 @@ class EasyNotesGraph {
       label.setAttribute("dominant-baseline", "hanging");
       label.setAttribute("y", n.r + 5);
       label.textContent =
-        n.type === "cat" ? n.cat : easyFirstLine(n.note.text) || card._t("emptyNote");
+        n.type === "cat" ? n.cat : easyFirstLine(card._txt(n.note.text)) || card._t("emptyNote");
       g.appendChild(label);
 
       const title = easySvg("title");
       title.textContent =
         n.type === "cat"
           ? `${n.cat} (${card._count(n.count, "nNotes")})\n${card._t("dblCat")}`
-          : `${easyFirstLine(n.note.text, 80) || card._t("emptyNote")}\n${card._t("dblNote")}`;
+          : `${easyFirstLine(card._txt(n.note.text), 80) || card._t("emptyNote")}\n${card._t("dblNote")}`;
       g.appendChild(title);
 
       n.el = g;
@@ -1812,10 +2741,11 @@ class EasyNotesGraph {
   applyQuery(q) {
     this.query = q || "";
     const s = this.query.trim().toLowerCase();
-    this.svg.classList.toggle("searching", !!s);
+    const filtered = this.card._filtersActive();
+    this.svg.classList.toggle("searching", !!s || filtered);
     for (const n of this.nodes) {
-      let match = true;
-      if (s) {
+      let match = n.type === "cat" || !filtered || this.card._matchesFilters(n.note);
+      if (s && match) {
         match =
           n.type === "cat"
             ? n.cat.toLowerCase().includes(s)
@@ -2257,7 +3187,7 @@ class EasyNotesGraph {
       head.append(tags, close);
       if (note.text.trim()) {
         body.classList.add("md");
-        body.appendChild(card._md(note.text));
+        body.appendChild(card._mdNote(note.text));
       } else {
         body.textContent = card._t("emptyNote");
       }
@@ -2271,7 +3201,7 @@ class EasyNotesGraph {
       h.textContent = node.cat;
       head.append(h, close);
       const list = node.links
-        .map((l) => easyFirstLine(l.s.note.text, 40) || card._t("emptyNote"))
+        .map((l) => easyFirstLine(card._txt(l.s.note.text), 40) || card._t("emptyNote"))
         .slice(0, 6);
       body.textContent = `${card._count(node.count, "nNotes")}: ${list.join(", ")}${node.count > 6 ? ", …" : ""}`;
       const show = card._btn({ label: card._t("showNotes"), appearance: "filled", variant: "brand", size: "s" });
@@ -2314,6 +3244,17 @@ class EasyNotesCard extends HTMLElement {
     this._scheme = null;
     this._graph = null;
     this._msgTimer = null;
+    this._archive = false; // true = es wird das Archiv angezeigt
+    this._filters = this._noFilters();
+    this._filtersOpen = false;
+    this._sel = null; // Mehrfachauswahl: Set mit Notiz-IDs
+    this._openCompact = new Set(); // aufgeklappte Notizen der kompakten Ansicht
+    this._extraChain = Promise.resolve();
+    this._trash = [];
+    this._templates = null;
+    this._histMark = new Map();
+    this._sheets = 0;
+    this._lastUse = 0;
 
     this._onVisibility = () => {
       if (document.visibilityState === "hidden") {
@@ -2326,8 +3267,12 @@ class EasyNotesCard extends HTMLElement {
     this._onPageHide = () => this._flush();
     this._onOutside = (e) => {
       const path = e.composedPath ? e.composedPath() : [];
-      if (!path.includes(this._elMenuWrap)) this._toggleMenu(false);
+      if (!path.includes(this._elMenuWrap) && !path.includes(this._elMenu)) this._toggleMenu(false);
     };
+    this._onMove = () => {
+      if (this._elMenu.classList.contains("open")) this._placePop(this._elMenu, this._elBackup);
+    };
+    this._onKey = (e) => this._shortcut(e);
 
     this._buildSkeleton();
 
@@ -2347,6 +3292,10 @@ class EasyNotesCard extends HTMLElement {
   connectedCallback() {
     document.addEventListener("visibilitychange", this._onVisibility);
     window.addEventListener("pagehide", this._onPageHide);
+    window.addEventListener("keydown", this._onKey);
+    window.addEventListener("scroll", this._onMove, { capture: true, passive: true });
+    window.addEventListener("resize", this._onMove);
+    if (this._view === "kiosk") this._kioskStart();
     if (this._ro) {
       this._ro.observe(this._elList);
       this._ro.observe(this);
@@ -2362,6 +3311,11 @@ class EasyNotesCard extends HTMLElement {
     this._closeBoardMenu({ focus: false, render: false });
     document.removeEventListener("visibilitychange", this._onVisibility);
     window.removeEventListener("pagehide", this._onPageHide);
+    window.removeEventListener("keydown", this._onKey);
+    window.removeEventListener("scroll", this._onMove, { capture: true });
+    window.removeEventListener("resize", this._onMove);
+    this._kioskStop();
+    if (this._pop) this._pop.close();
     clearInterval(this._tickTimer);
     this._tickTimer = null;
     if (this._ro) this._ro.disconnect();
@@ -2398,7 +3352,22 @@ class EasyNotesCard extends HTMLElement {
     ) {
       throw new Error(`note_color muss random, #rrggbb oder eines von ${EASY_COLOR_KEYS.join(", ")} sein`);
     }
-    for (const k of ["show_search", "show_categories", "show_count", "board_wrap", "reminders", "sidebar_notification", "note_visibility"]) {
+    for (const [k, list] of [["layout", EASY_LAYOUTS], ["sort_by", EASY_SORTS]]) {
+      if (config[k] !== undefined && !list.includes(config[k])) throw new Error(`${k} muss ${list.join(" oder ")} sein`);
+    }
+    if (config.trash_days !== undefined && (!Number.isInteger(config.trash_days) || config.trash_days < 0)) {
+      throw new Error("trash_days muss eine ganze Zahl >= 0 sein (0 = ohne Papierkorb)");
+    }
+    if (config.kiosk_seconds !== undefined && (typeof config.kiosk_seconds !== "number" || config.kiosk_seconds < 2)) {
+      throw new Error("kiosk_seconds muss eine Zahl >= 2 sein");
+    }
+    if (config.reminder_calendar && !/^calendar\.[a-z0-9_]+$/.test(String(config.reminder_calendar))) {
+      throw new Error("reminder_calendar muss eine Kalender-Entität sein (calendar.…)");
+    }
+    if (config.kiosk_category !== undefined && config.kiosk_category !== null && typeof config.kiosk_category !== "string") {
+      throw new Error("kiosk_category muss ein Text sein");
+    }
+    for (const k of EASY_BOOLEANS) {
       if (config[k] !== undefined && typeof config[k] !== "boolean") {
         throw new Error(`${k} muss true oder false sein`);
       }
@@ -2418,6 +3387,8 @@ class EasyNotesCard extends HTMLElement {
     const oldMode = this._storageMode || EASY_DEFAULTS.storage;
     const oldVis = this._config.note_visibility;
     const oldDefault = this._config.default_view;
+    const oldLayout = this._config.layout;
+    const oldSort = this._config.sort_by;
     const first = !this._configured;
     this._config = { ...EASY_DEFAULTS, ...config };
     this._configured = true;
@@ -2428,7 +3399,12 @@ class EasyNotesCard extends HTMLElement {
     if (first || newKey !== oldKey || oldDefault !== this._config.default_view) {
       this._view = this._config.default_view;
     }
-    if (first || newKey !== oldKey) this._layoutMode = this._readLayout(newKey);
+    // Darstellung und Sortierung: Wahl dieses Browsers, sonst die Einstellung aus dem Editor.
+    // Wer sie im Editor ändert, will sie sehen: dann gilt die Browser-Wahl nicht mehr.
+    if (!first && newKey === oldKey && oldLayout !== this._config.layout) this._setLocal("layout", null);
+    if (!first && newKey === oldKey && oldSort !== this._config.sort_by) this._setLocal("sort", null);
+    this._layoutMode = this._getLocal("layout", EASY_LAYOUTS, newKey);
+    this._sort = this._getLocal("sort", EASY_SORTS, newKey);
 
     this._applyConfig();
 
@@ -2440,6 +3416,12 @@ class EasyNotesCard extends HTMLElement {
       this._storageMode = newMode;
       this._hideMigrate();
       this._loaded = false;
+      this._archive = false;
+      this._filters = this._noFilters();
+      this._sel = null;
+      this._trash = [];
+      this._templates = null;
+      this._histMark.clear();
       this._notes = [];
       this._base = null;
       this._catFilter = null;
@@ -2453,6 +3435,7 @@ class EasyNotesCard extends HTMLElement {
 
   set hass(hass) {
     const first = !this._hass;
+    const oldStates = this._hass && this._hass.states;
     const langChanged = this._hass && this._hass.language !== hass.language;
     this._hass = hass;
 
@@ -2470,6 +3453,8 @@ class EasyNotesCard extends HTMLElement {
     } else if (langChanged) {
       this._applyConfig();
       this._render();
+    } else if (oldStates !== hass.states) {
+      this._updateLive(oldStates);
     }
   }
 
@@ -2515,7 +3500,116 @@ class EasyNotesCard extends HTMLElement {
   }
 
   _isFiltering() {
-    return !!this._query.trim() || !!this._catFilter;
+    return !!this._query.trim() || !!this._catFilter || this._filtersActive();
+  }
+
+  _noFilters() {
+    return { color: null, tag: null, reminder: false, images: false, open: false, pinned: false };
+  }
+
+  _filtersActive() {
+    return Object.values(this._filters).some(Boolean);
+  }
+
+  // Selbst sortieren geht nur in der eigenen Reihenfolge und ohne Filter
+  _canReorder() {
+    return !this._isFiltering() && this._sortMode() === "manual" && !this._sel;
+  }
+
+  _byId(id) {
+    return this._notes.find((n) => String(n.id) === String(id));
+  }
+
+  // Notizen, um die es gerade geht: die normalen oder die im Archiv
+  _pool() {
+    return this._notes.filter((n) => !!n.archived === this._archive);
+  }
+
+  _sortMode() {
+    return this._sort || this._config.sort_by || "manual";
+  }
+
+  // Angeheftete zuerst, danach nach der gewählten Sortierung
+  _sorted(list) {
+    const mode = this._sortMode();
+    const time = (v) => (v ? new Date(v).getTime() || 0 : 0);
+    const color = (n) => {
+      const i = EASY_COLOR_KEYS.indexOf(n.color);
+      return i < 0 ? EASY_COLOR_KEYS.length : i;
+    };
+    const cmp = {
+      manual: () => 0,
+      created: (a, b) => time(b.created || b.updated) - time(a.created || a.updated),
+      updated: (a, b) => time(b.updated) - time(a.updated),
+      reminder: (a, b) => (time(a.remind_at) || Infinity) - (time(b.remind_at) || Infinity) || 0,
+      color: (a, b) => color(a) - color(b) || String(a.color).localeCompare(String(b.color)),
+      alpha: (a, b) =>
+        easyFirstLine(a.text, 200).localeCompare(easyFirstLine(b.text, 200), this._locale(), { numeric: true, sensitivity: "base" }),
+    }[mode];
+    return [...list].sort((a, b) => !!b.pinned - !!a.pinned || cmp(a, b));
+  }
+
+  // Text einer Notiz geändert: Zeitpunkt und (bei gemeinsamen Notizen) Benutzer merken
+  _touch(note) {
+    note.updated = new Date().toISOString();
+    const u = this._hass && this._hass.user;
+    if (this._storageMode === "shared" && u && u.name) note.updated_by = u.name;
+  }
+
+  _fmtAgo(iso) {
+    const t = new Date(iso).getTime();
+    if (isNaN(t)) return "";
+    const s = Math.round((Date.now() - t) / 1000);
+    if (s < 45) return this._t("justNow");
+    const steps = [[3600, 60, "minute"], [86400, 3600, "hour"], [7 * 86400, 86400, "day"]];
+    for (const [max, div, unit] of steps) {
+      if (s >= max) continue;
+      try {
+        return new Intl.RelativeTimeFormat(this._locale(), { style: "short" }).format(-Math.max(1, Math.floor(s / div)), unit);
+      } catch (_) {
+        break;
+      }
+    }
+    return "";
+  }
+
+  // "Jan, vor 5 Min." bzw. "Bearbeitet vor 5 Min." – ältere Änderungen mit Datum
+  _editedText(note) {
+    const when = (note.updated && this._fmtAgo(note.updated)) || this._fmtEdited(note);
+    if (!when) return "";
+    const by = this._editedBy(note);
+    return by ? `${by}, ${when}` : `${this._t("edited")} ${when}`;
+  }
+
+  _editedBy(note) {
+    return this._config.show_edited_by !== false && this._storageMode === "shared" && note.updated_by ? note.updated_by : "";
+  }
+
+  _editedTitle(note) {
+    const d = this._fmtEdited(note);
+    if (!d) return "";
+    const by = this._editedBy(note);
+    return `${this._t("editedTitle").replace("{d}", d)}${by ? ` ${this._t("by").replace("{u}", by)}` : ""}`;
+  }
+
+  // Auswahl, die sich nur dieser Browser merkt (Darstellung, Sortierung)
+  _getLocal(name, allowed, key = this._storageKey) {
+    try {
+      const v = window.localStorage.getItem(`easy-notes:${name}:${key}`);
+      return allowed.includes(v) ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  _setLocal(name, value) {
+    try {
+      const k = `easy-notes:${name}:${this._storageKey}`;
+      if (value === null) window.localStorage.removeItem(k);
+      else window.localStorage.setItem(k, value);
+    } catch (_) {
+      /* Speicher nicht verfügbar: gilt bis zum Neuladen */
+    }
   }
 
   _fmtEdited(note) {
@@ -2562,7 +3656,7 @@ class EasyNotesCard extends HTMLElement {
   }
 
   _isDue(n) {
-    return this._remindersOn() && !!n.remind_at && new Date(n.remind_at).getTime() <= Date.now();
+    return this._remindersOn() && !n.archived && !!n.remind_at && new Date(n.remind_at).getTime() <= Date.now();
   }
 
   _normalize(n) {
@@ -2578,6 +3672,17 @@ class EasyNotesCard extends HTMLElement {
     };
     if (n && n.remind_at && !isNaN(new Date(n.remind_at).getTime())) out.remind_at = n.remind_at;
     if (n && n.notified && out.remind_at) out.notified = true;
+    if (n && out.remind_at && EASY_REPEATS.includes(n.repeat)) {
+      out.repeat = n.repeat;
+      if (Number.isInteger(n.repeat_day) && n.repeat_day > 28 && n.repeat_day <= 31) out.repeat_day = n.repeat_day;
+      if (n.remind_base && !isNaN(new Date(n.remind_base).getTime())) out.remind_base = n.remind_base;
+    }
+    if (n && n.cal && typeof n.cal === "object" && typeof n.cal.e === "string") out.cal = { ...n.cal };
+    if (n && n.pinned) out.pinned = true;
+    if (n && n.archived) out.archived = typeof n.archived === "string" ? n.archived : new Date().toISOString();
+    if (n && n.hide_done) out.hide_done = true;
+    if (n && n.created && !isNaN(new Date(n.created).getTime())) out.created = n.created;
+    if (n && typeof n.updated_by === "string" && n.updated_by) out.updated_by = n.updated_by.slice(0, 80);
     // visible_to fehlt = alle Benutzer; Liste (auch leer) = nur diese Benutzer (+ Admins)
     if (n && Array.isArray(n.visible_to)) out.visible_to = [...new Set(n.visible_to.map(String).filter(Boolean))];
     return out;
@@ -2633,7 +3738,7 @@ class EasyNotesCard extends HTMLElement {
   // Alle Kategorien mit Anzahl, alphabetisch
   _allCategories() {
     const map = new Map();
-    for (const n of this._notes) {
+    for (const n of this._pool()) {
       for (const c of n.categories || []) {
         const k = c.toLowerCase();
         if (!map.has(k)) map.set(k, { name: c, count: 0 });
@@ -2730,8 +3835,21 @@ class EasyNotesCard extends HTMLElement {
   }
 
   _matchesQuery(n) {
+    if (!this._matchesFilters(n)) return false;
     const q = this._query.trim().toLowerCase();
     return !q || n.text.toLowerCase().includes(q) || (n.categories || []).some((c) => c.toLowerCase().includes(q));
+  }
+
+  _matchesFilters(n) {
+    const f = this._filters;
+    return (
+      (!f.color || (n.color || "blue") === f.color) &&
+      (!f.tag || easyTags(n.text).some((t) => t.toLowerCase() === f.tag.toLowerCase())) &&
+      (!f.reminder || !!n.remind_at) &&
+      (!f.images || new RegExp(EASY_IMG_RE.source).test(n.text)) &&
+      (!f.open || easyTasks(n.text).open > 0) &&
+      (!f.pinned || !!n.pinned)
+    );
   }
 
   _matches(n) {
@@ -2934,13 +4052,15 @@ class EasyNotesCard extends HTMLElement {
         /* Menü Sichern/Wiederherstellen */
         .menu-wrap { position: relative; flex-shrink: 0; }
         .menu {
-          position: absolute;
-          top: calc(100% + 6px);
-          inset-inline-end: 0;
-          z-index: 10;
+          position: fixed;
+          z-index: 9998;
           display: none;
           flex-direction: column;
           min-width: 240px;
+          max-height: calc(100vh - 16px);
+          box-sizing: border-box;
+          overflow-y: auto;
+          color: var(--primary-text-color);
           padding: 6px;
           border-radius: 14px;
           background: var(--card-background-color);
@@ -3217,6 +4337,27 @@ class EasyNotesCard extends HTMLElement {
           outline: none;
         }
         .note-md:focus-visible { box-shadow: 0 0 0 2px var(--primary-color); }
+        /* Erste Zeile als Überschrift (note_title) */
+        .note-title {
+          margin: 0 0 8px;
+          padding-bottom: 6px;
+          border-bottom: 1px solid color-mix(in srgb, var(--c, var(--primary-color)) 40%, var(--divider-color));
+          font-size: 1.12em;
+          font-weight: 700;
+          line-height: 1.3;
+          overflow-wrap: anywhere;
+        }
+        .note-title a { font-weight: inherit; }
+        .note-title.solo { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+        /* In der Kachel bleibt sie beim Scrollen oben stehen */
+        .note-md .note-title {
+          position: sticky;
+          top: -2px;
+          z-index: 1;
+          padding-top: 2px;
+          background: var(--card-background-color);
+          background: color-mix(in srgb, var(--c) 14%, var(--card-background-color));
+        }
         .md-placeholder { color: var(--secondary-text-color); font-size: 15px; }
         .editor-btn { margin: -6px -6px -6px -2px; }
 
@@ -3714,7 +4855,7 @@ class EasyNotesCard extends HTMLElement {
           z-index: 9998;
           box-sizing: border-box;
           width: min(300px, calc(100vw - 16px));
-          max-height: min(70vh, 520px);
+          max-height: min(80vh, 640px);
           overflow-y: auto;
           display: flex;
           flex-direction: column;
@@ -4058,6 +5199,7 @@ class EasyNotesCard extends HTMLElement {
         .ed-preview.md-placeholder { font-size: 14px; }
         .ed-hint.err { color: var(--error-color, #db4437); }
         .ed[data-mode="write"] .ed-preview { display: none; }
+        .ed[data-mode="preview"] .ed-insert { display: none; }
         .ed[data-mode="preview"] .ed-ta, .ed[data-mode="preview"] .ed-tools { display: none; }
         @media (min-width: 900px) {
           /* Am PC: großes Popup, Text und Vorschau füllen die Höhe */
@@ -4132,7 +5274,342 @@ class EasyNotesCard extends HTMLElement {
         }
         .ed-hint { flex: 1; font-size: 12px; color: var(--secondary-text-color); }
 
+        /* Menüs: Überschriften, Vorlagen */
+        .menu-head {
+          padding: 8px 12px 4px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+        }
+        .menu-head:not(:first-child) { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--divider-color); }
+        .menu-cnt { margin-inline-start: auto; font-size: 12px; color: var(--secondary-text-color); }
+        .bc-pop-item.sep:not(:first-child) { margin-top: 5px; }
+        .bc-pop-item.sep:not(:first-child)::before {
+          content: "";
+          position: absolute;
+          top: -3px;
+          left: 8px;
+          right: 8px;
+          border-top: 1px solid var(--divider-color);
+        }
+        .bc-pop-item { position: relative; }
+        .tpl-btn, .filter-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          padding: 0;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          cursor: pointer;
+        }
+        .tpl-btn { width: 26px; height: 36px; margin-inline-start: -4px; border-radius: 10px; }
+        .tpl-btn ha-svg-icon { --mdc-icon-size: 20px; }
+        .filter-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--secondary-background-color); }
+        .filter-btn ha-svg-icon { --mdc-icon-size: 20px; }
+        .tpl-btn:hover, .filter-btn:hover { color: var(--primary-text-color); }
+        .filter-btn.on, .filter-btn[aria-expanded="true"] { color: var(--primary-color); }
+        .filter-btn.on { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+        .tpl-btn:focus-visible, .filter-btn:focus-visible, .pin-chip:focus-visible, .prog-btn:focus-visible,
+        .task-grip:focus-visible, .cv-row:focus-visible, .hist-item:focus-visible, .ins-hit:focus-visible,
+        .live:focus-visible, .md-tag:focus-visible, .md-action:focus-visible {
+          outline: 2px solid var(--primary-color);
+          outline-offset: 1px;
+        }
+        .tpl-row { display: flex; align-items: center; }
+        .tpl-row .bc-pop-item { flex: 1; min-width: 0; }
+        .tpl-row .bc-pop-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* Suche, Filter, Archiv, Mehrfachauswahl */
+        .search-row { display: flex; gap: 8px; justify-content: flex-end; }
+        .search-row .search-box { flex: 1; min-width: 0; }
+        .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .filters[hidden], .arch-bar[hidden], .selbar[hidden], .kiosk[hidden], .ed-insert[hidden] { display: none; }
+        .f-select { flex: 0 1 auto; width: auto; padding: 5px 6px; border-radius: 999px; font-size: 13px; }
+        .f-color { width: 26px; height: 26px; padding: 0; justify-content: center; border: 2px solid transparent; background: var(--c); }
+        .f-color.active { border-color: var(--primary-text-color); box-shadow: inset 0 0 0 2px var(--card-background-color); }
+        .f-reset ha-svg-icon { --mdc-icon-size: 15px; }
+        .arch-bar, .selbar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+          padding: 6px 8px 6px 12px;
+          border-radius: 12px;
+          background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+          font-size: 14px;
+        }
+        .arch-bar span { flex: 1; font-weight: 500; }
+        .arch-bar > ha-svg-icon { --mdc-icon-size: 20px; }
+        .arch-bar ha-button span { flex: none; }
+        .selbar .cat-select { flex: 0 1 150px; width: auto; padding: 5px 6px; }
+        .sel-cnt { margin-inline-end: auto; font-weight: 600; white-space: nowrap; }
+        .selbar .act { margin: 0 -4px; }
+        .selecting [data-id] { cursor: pointer; }
+        .selecting .note *, .selecting .bc *, .selecting .cv-item > .note { pointer-events: none; }
+        .selecting .note, .selecting .bc, .selecting .lv-row, .selecting .cv-item { user-select: none; -webkit-user-select: none; }
+        .notes-list.selecting .note.sel, .notes-list.selecting .bc.sel, .notes-list.selecting .lv-row.sel, .notes-list.selecting .cv-item.sel {
+          outline: 3px solid var(--primary-color);
+          outline-offset: -1px;
+        }
+
+        /* Notiz: Anheften, Fortschritt, Schlagwörter, Live-Werte, Aktionen */
+        .pin-chip { display: none; padding: 0; border: none; background: none; color: var(--primary-color); line-height: 0; border-radius: 6px; }
+        .pin-chip.show { display: inline-flex; }
+        button.pin-chip { cursor: pointer; }
+        .pin-chip ha-svg-icon { --mdc-icon-size: 17px; }
+        .pin-ico { --mdc-icon-size: 15px; color: var(--primary-color); vertical-align: -2px; margin-inline-end: 3px; }
+        .foot-btns { display: inline-flex; margin-inline-start: auto; }
+        .more-btn { margin: -6px -8px -6px -2px; }
+        .prog { display: none; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary-text-color); }
+        .prog.show { display: flex; }
+        .prog-bar { flex: 1; height: 6px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); }
+        .prog-bar span { display: block; height: 100%; border-radius: 3px; background: var(--c); transition: width 0.25s; }
+        .prog-bar.full span { background: var(--success-color, #43a047); }
+        .prog-n { font-variant-numeric: tabular-nums; }
+        .prog-btn {
+          display: inline-flex;
+          padding: 4px;
+          border: none;
+          border-radius: 8px;
+          background: none;
+          color: var(--secondary-text-color);
+          cursor: pointer;
+        }
+        .prog-btn:hover { background: rgba(127, 127, 127, 0.18); color: var(--primary-text-color); }
+        .prog-btn ha-svg-icon { --mdc-icon-size: 17px; }
+        .hide-done li.task.done:not(:has(li.task:not(.done))) { display: none; }
+        .md li.task:has(> .task-grip) { grid-template-columns: auto 1fr auto; }
+        .task-grip {
+          display: inline-flex;
+          align-self: start;
+          padding: 1px;
+          border: none;
+          border-radius: 6px;
+          background: none;
+          color: var(--secondary-text-color);
+          opacity: 0;
+          cursor: grab;
+          touch-action: none;
+        }
+        .task-grip ha-svg-icon { --mdc-icon-size: 18px; }
+        li.task:hover > .task-grip, .task-grip:focus-visible { opacity: 0.8; }
+        @media (hover: none) { .task-grip { opacity: 0.5; padding: 1px 4px; } }
+        li.task-drag { border-radius: 8px; background: color-mix(in srgb, var(--c) 26%, transparent); }
+        .live, .md-tag {
+          padding: 0 3px;
+          border: none;
+          border-radius: 6px;
+          background: color-mix(in srgb, var(--c, var(--primary-color)) 18%, transparent);
+          color: inherit;
+          font: inherit;
+          cursor: pointer;
+        }
+        .live { font-weight: 600; font-variant-numeric: tabular-nums; }
+        .live.missing { color: var(--error-color, #db4437); }
+        .md-tag { background: none; padding: 0; color: var(--primary-color); font-weight: 500; }
+        .md-tag:hover { text-decoration: underline; }
+        .md-action {
+          margin: 1px 0;
+          padding: 3px 12px;
+          border: 1px solid color-mix(in srgb, var(--primary-color) 45%, transparent);
+          border-radius: 999px;
+          background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+          color: var(--primary-text-color);
+          font: inherit;
+          font-size: 0.92em;
+          font-weight: 500;
+          cursor: pointer;
+        }
+        .md-action:hover { background: color-mix(in srgb, var(--primary-color) 24%, transparent); }
+        .md-action.sure { border-color: var(--warning-color, #ffa600); background: color-mix(in srgb, var(--warning-color, #ffa600) 30%, transparent); }
+        .md-action.busy { opacity: 0.6; }
+
+        /* Kompakte Ansicht */
+        .notes-list.compact-mode { display: block; }
+        .compact-mode .handle { display: none; }
+        .cv { display: flex; flex-direction: column; gap: 4px; }
+        .cv-item { border-radius: 12px; }
+        .cv-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          width: 100%;
+          min-height: 42px;
+          padding: 6px 8px 6px 0;
+          border: none;
+          border-radius: 12px;
+          background: color-mix(in srgb, var(--c) 12%, var(--card-background-color));
+          color: var(--primary-text-color);
+          font: inherit;
+          text-align: start;
+          cursor: pointer;
+          overflow: hidden;
+        }
+        .cv-row .lv-bar { align-self: stretch; margin: -6px 0; width: 5px; flex-shrink: 0; border-radius: 0; }
+        .cv-title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cv-info { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary-text-color); }
+        .cv-info ha-svg-icon { --mdc-icon-size: 15px; margin: 0; }
+        .cv-row.due .cv-info { color: var(--warning-color, #ffa600); }
+        .cv-arrow { --mdc-icon-size: 20px; color: var(--secondary-text-color); transition: transform 0.15s; }
+        .cv-item.open .cv-arrow { transform: rotate(180deg); }
+        .cv-item.open > .note { margin-top: 4px; }
+
+        /* Wischen */
+        .swipe-on .note { touch-action: pan-y; }
+        .note.swiping { overflow: visible; z-index: 4; }
+        .swipe-hint {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          display: flex;
+          align-items: center;
+          padding: 0 18px;
+          color: var(--secondary-text-color);
+        }
+        .swipe-hint ha-svg-icon { --mdc-icon-size: 26px; }
+        .swipe-hint.left { inset-inline-start: 100%; }
+        .swipe-hint.right { inset-inline-end: 100%; }
+        .swipe-hint.left.ready { color: var(--primary-color); }
+        .swipe-hint.right.ready { color: var(--error-color, #db4437); }
+
+        /* Haftnotiz-Optik */
+        .sticky-look .note, .sticky-look .bc {
+          border: none;
+          border-radius: 3px 3px 14px 3px;
+          background: color-mix(in srgb, var(--c) 34%, var(--card-background-color));
+          box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.38);
+        }
+        .sticky-look .note::before { height: 14px; background: color-mix(in srgb, var(--c) 55%, transparent); }
+        .sticky-look .note-md .note-title { background: color-mix(in srgb, var(--c) 34%, var(--card-background-color)); }
+        .sticky-look .note-md, .sticky-look .note-textarea, .sticky-look .bc-title, .sticky-look .bc-snip,
+        .sticky-look .cv-title, .sticky-look .kiosk-body {
+          font-family: var(--easy-notes-hand-font, "Segoe Print", "Bradley Hand", "Noteworthy", "Comic Sans MS", cursive);
+        }
+        .sticky-look .col .note { transform: rotate(-0.8deg); }
+        .sticky-look .col .note:nth-child(2n) { transform: rotate(0.9deg); }
+        .sticky-look .col .note:nth-child(3n) { transform: rotate(-0.3deg); }
+        .sticky-look .note:focus-within { transform: none; }
+
+        /* Diashow */
+        .content.kiosk-on > :not(.kiosk):not(ha-alert) { display: none; }
+        .kiosk {
+          flex: 1 1 auto;
+          min-height: 0;
+          container-type: inline-size;
+          height: var(--easy-kiosk-h, var(--easy-graph-h, 380px));
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .content > .kiosk { flex-shrink: 1; }
+        .kiosk-body.md {
+          flex: 1;
+          min-height: 0;
+          overflow-y: auto;
+          scrollbar-width: none;
+          padding: 20px 24px;
+          border-radius: 18px;
+          border-inline-start: 8px solid var(--c);
+          background: color-mix(in srgb, var(--c) 16%, var(--card-background-color));
+          font-size: var(--easy-kiosk-font-size, clamp(20px, 6cqw, 34px));
+          line-height: 1.4;
+        }
+        .kiosk-body.md h1 { font-size: 1.35em; }
+        .kiosk-body.md h2 { font-size: 1.2em; }
+        .kiosk-body.md h3, .kiosk-body.md h4 { font-size: 1.05em; }
+        .kiosk-body.md table { font-size: 0.85em; }
+        .kiosk-body.md li.task { column-gap: 0.5em; }
+        .kiosk-body.md li.task input { font-size: inherit; width: 0.85em; height: 0.85em; margin-top: 0.3em; }
+        .kiosk-body::-webkit-scrollbar { display: none; }
+        .kiosk-bar { display: flex; align-items: center; color: var(--secondary-text-color); font-size: 13px; }
+        .kiosk-due {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 14px;
+          border-radius: 14px;
+          background: color-mix(in srgb, var(--warning-color, #ffa600) 26%, transparent);
+          font-size: 17px;
+          font-weight: 600;
+        }
+        .kiosk-due > span { flex: 1; }
+
+        /* Dialoge: Papierkorb, Verlauf, Lesemodus, QR-Code */
+        dialog.editor.sheet { width: min(620px, calc(100vw - 24px)); height: fit-content; margin: auto; border-radius: 20px; }
+        dialog.editor.sheet.wide { width: min(900px, calc(100vw - 24px)); }
+        dialog.sheet .ed { height: auto; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
+        .sheet-tools { display: flex; }
+        .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 20px 16px; font-size: 14px; }
+        .sheet-foot { justify-content: flex-end; }
+        .sheet-foot:empty { display: none; }
+        .sheet-hint { color: var(--secondary-text-color); padding: 2px 0 10px; }
+        .sheet-hint.warn { color: var(--warning-color, #ffa600); }
+        .sheet-row {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          margin-bottom: 6px;
+          padding: 8px 4px 8px 12px;
+          border-radius: 12px;
+          border-inline-start: 5px solid var(--c);
+          background: color-mix(in srgb, var(--c) 10%, var(--card-background-color));
+        }
+        .sheet-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+        .sheet-txt small, .hist-item small, .ins-hit small { color: var(--secondary-text-color); font-size: 12px; }
+        .sheet-body.hist { display: grid; grid-template-columns: minmax(130px, 200px) minmax(0, 1fr); gap: 16px; }
+        .hist-list { display: flex; flex-direction: column; gap: 4px; }
+        .hist-item, .ins-hit {
+          display: flex;
+          flex-direction: column;
+          gap: 1px;
+          padding: 7px 10px;
+          border: none;
+          border-radius: 10px;
+          background: none;
+          color: inherit;
+          font: inherit;
+          text-align: start;
+          cursor: pointer;
+        }
+        .hist-item:hover, .ins-hit:hover { background: var(--secondary-background-color); }
+        .hist-item[aria-current="true"] { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+        .hist-view { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--divider-color); }
+        dialog.editor.sheet.reader { width: min(1000px, 100vw); height: 100dvh; max-height: 100dvh; margin: auto; border-radius: 0; }
+        dialog.reader .ed { height: 100%; max-height: none; }
+        dialog.reader .sheet-body { background: color-mix(in srgb, var(--c) 8%, var(--card-background-color)); }
+        dialog.reader .ed-title { font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
+        .reader-md.md { font-size: 20px; line-height: 1.6; max-width: 46em; margin: 12px auto; }
+        .reader-md.md h1 { font-size: 1.5em; }
+        .reader-md.md h2 { font-size: 1.25em; }
+        .reader-md.md h3 { font-size: 1.1em; }
+        .reader-md.md table { font-size: 0.85em; }
+        .reader-md.md li.task input { width: 19px; height: 19px; margin-top: 6px; }
+        .reader-md + .prog { max-width: 920px; margin: 0 auto; font-size: 14px; }
+        dialog.editor.qr-sheet { width: min(420px, calc(100vw - 24px)); }
+        .qr { display: block; width: 100%; height: auto; margin-bottom: 12px; border-radius: 10px; }
+        .print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
+
+        /* Editor: Live-Wert oder Aktion einfügen */
+        .ed-insert { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 10px 20px; border-bottom: 1px solid var(--divider-color); }
+        .ins-hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px; max-height: 180px; overflow-y: auto; font-size: 14px; }
+        .ins-hit { min-width: 0; }
+        .ins-hit span, .ins-hit small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ins-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .ins-form:empty, .ins-hits:empty { display: none; }
+        .ins-form .cat-select, .ins-form .cat-input { flex: 1 1 180px; width: auto; }
+        .ed-tools .on ha-svg-icon { color: var(--primary-color); }
+        @media (max-width: 600px) {
+          .sheet-body.hist { grid-template-columns: 1fr; }
+          .hist-list { flex-direction: row; overflow-x: auto; }
+          .hist-item { flex-shrink: 0; }
+          .kiosk-body.md { padding: 14px 16px; }
+        }
+
         @media (prefers-reduced-motion: reduce) {
+          .cv-arrow, .prog-bar span { transition: none; }
           .note.due, .note.flash, .g-note.due .due-ring, .bc.due { animation: none; }
         }
       </style>
@@ -4147,6 +5624,8 @@ class EasyNotesCard extends HTMLElement {
             <div class="controls">
             <div class="seg" id="seg-layout" role="group" hidden>
               <button type="button" class="seg-btn" data-layout="tiles"><ha-svg-icon id="seg-tiles"></ha-svg-icon></button>
+              <button type="button" class="seg-btn" data-layout="masonry"><ha-svg-icon id="seg-masonry"></ha-svg-icon></button>
+              <button type="button" class="seg-btn" data-layout="compact"><ha-svg-icon id="seg-compact"></ha-svg-icon></button>
               <button type="button" class="seg-btn" data-layout="list"><ha-svg-icon id="seg-list"></ha-svg-icon></button>
             </div>
             <button class="badge" id="badge" type="button"><ha-svg-icon id="badge-icon"></ha-svg-icon><span id="badge-text"></span></button>
@@ -4159,39 +5638,54 @@ class EasyNotesCard extends HTMLElement {
               <ha-button appearance="plain" variant="neutral" size="m" id="backup-btn" aria-haspopup="menu">
                 <ha-svg-icon id="backup-icon"></ha-svg-icon>
               </ha-button>
-              <div class="menu" id="menu" role="menu">
-                <button type="button" class="menu-item" role="menuitem" data-act="export"><ha-svg-icon id="mi-export"></ha-svg-icon><span id="ml-export"></span></button>
-                <button type="button" class="menu-item" role="menuitem" data-act="export-zip"><ha-svg-icon id="mi-export-zip"></ha-svg-icon><span id="ml-export-zip"></span></button>
-                <button type="button" class="menu-item" role="menuitem" data-act="export-zip-img"><ha-svg-icon id="mi-export-zip-img"></ha-svg-icon><span id="ml-export-zip-img"></span></button>
-                <button type="button" class="menu-item" role="menuitem" data-act="copy"><ha-svg-icon id="mi-copy"></ha-svg-icon><span id="ml-copy"></span></button>
-                <button type="button" class="menu-item" role="menuitem" data-act="import"><ha-svg-icon id="mi-import"></ha-svg-icon><span id="ml-import"></span></button>
-                <button type="button" class="menu-item" role="menuitem" data-act="import-dir"><ha-svg-icon id="mi-import-dir"></ha-svg-icon><span id="ml-import-dir"></span></button>
-              </div>
               <input type="file" id="file" accept=".md,.markdown,.txt,.zip,text/markdown,text/plain,application/zip" multiple hidden />
               <input type="file" id="dir" webkitdirectory directory multiple hidden />
             </div>
             <ha-button appearance="filled" variant="brand" size="m" id="add-btn">
               <ha-svg-icon id="add-icon"></ha-svg-icon><span id="add-label"></span>
             </ha-button>
+            <button type="button" class="tpl-btn" id="tpl-btn" aria-haspopup="menu"><ha-svg-icon id="tpl-icon"></ha-svg-icon></button>
             </div>
           </div>
           <ha-alert alert-type="error" id="alert" style="display:none"></ha-alert>
           <ha-alert alert-type="success" id="msg" style="display:none"></ha-alert>
           <div class="migrate" id="migrate" hidden></div>
-          <div class="search-box" id="search-box">
-            <ha-svg-icon class="search-icon" id="search-icon"></ha-svg-icon>
-            <input type="search" class="search-input" id="search" />
+          <div class="arch-bar" id="arch-bar" hidden></div>
+          <div class="search-row" id="search-row">
+            <div class="search-box" id="search-box">
+              <ha-svg-icon class="search-icon" id="search-icon"></ha-svg-icon>
+              <input type="search" class="search-input" id="search" />
+            </div>
+            <button type="button" class="filter-btn" id="filter-btn" aria-expanded="false"><ha-svg-icon id="filter-icon"></ha-svg-icon></button>
           </div>
+          <div class="filters" id="filters" hidden></div>
           <div class="catwrap" id="catwrap">
             <button type="button" class="cb-arrow prev" id="cb-prev" tabindex="-1"><ha-svg-icon id="cb-prev-icon"></ha-svg-icon></button>
             <div class="catbar" id="catbar" role="group"></div>
             <button type="button" class="cb-arrow next" id="cb-next" tabindex="-1"><ha-svg-icon id="cb-next-icon"></ha-svg-icon></button>
           </div>
+          <div class="selbar" id="selbar" role="toolbar" hidden></div>
           <div class="notes-list" id="list"></div>
           <div class="more" id="more" hidden></div>
           <div class="graph-host" id="graph-host"></div>
+          <div class="kiosk" id="kiosk" hidden></div>
         </div>
       </ha-card>
+      <div class="menu" id="menu" role="menu">
+        <div class="menu-head" id="mh-notes"></div>
+        <button type="button" class="menu-item" role="menuitem" data-act="select"><ha-svg-icon id="mi-select"></ha-svg-icon><span id="ml-select"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="kiosk"><ha-svg-icon id="mi-kiosk"></ha-svg-icon><span id="ml-kiosk"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="print"><ha-svg-icon id="mi-print"></ha-svg-icon><span id="ml-print"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="archive"><ha-svg-icon id="mi-archive"></ha-svg-icon><span id="ml-archive"></span><span class="menu-cnt" id="mc-archive"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="trash"><ha-svg-icon id="mi-trash"></ha-svg-icon><span id="ml-trash"></span></button>
+        <div class="menu-head" id="mh-backup"></div>
+        <button type="button" class="menu-item" role="menuitem" data-act="export"><ha-svg-icon id="mi-export"></ha-svg-icon><span id="ml-export"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="export-zip"><ha-svg-icon id="mi-export-zip"></ha-svg-icon><span id="ml-export-zip"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="export-zip-img"><ha-svg-icon id="mi-export-zip-img"></ha-svg-icon><span id="ml-export-zip-img"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="copy"><ha-svg-icon id="mi-copy"></ha-svg-icon><span id="ml-copy"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="import"><ha-svg-icon id="mi-import"></ha-svg-icon><span id="ml-import"></span></button>
+        <button type="button" class="menu-item" role="menuitem" data-act="import-dir"><ha-svg-icon id="mi-import-dir"></ha-svg-icon><span id="ml-import-dir"></span></button>
+      </div>
     `;
     const $ = (id) => this.shadowRoot.getElementById(id);
     this._elTitle = $("title");
@@ -4221,6 +5715,14 @@ class EasyNotesCard extends HTMLElement {
     this._elMenu = $("menu");
     this._elBackup = $("backup-btn");
     this._elFile = $("file");
+    this._elContent = this.shadowRoot.querySelector(".content");
+    this._elArchBar = $("arch-bar");
+    this._elSearchRow = $("search-row");
+    this._elFilterBtn = $("filter-btn");
+    this._elFilters = $("filters");
+    this._elSelBar = $("selbar");
+    this._elKiosk = $("kiosk");
+    this._elTpl = $("tpl-btn");
     this._elDir = $("dir");
 
     // Icon-Pfade als Property setzen (innerHTML kann keine Property-Bindings)
@@ -4232,7 +5734,16 @@ class EasyNotesCard extends HTMLElement {
     $("seg-board").path = mdiViewBoard;
     $("seg-tiles").path = mdiViewGridOutline;
     $("seg-list").path = mdiViewSplitVertical;
-    $("backup-icon").path = mdiBackupRestore;
+    $("seg-masonry").path = mdiViewDashboardVariantOutline;
+    $("seg-compact").path = mdiFormatListText;
+    $("backup-icon").path = mdiDotsVertical;
+    $("tpl-icon").path = mdiChevronDown;
+    $("filter-icon").path = mdiTuneVariant;
+    $("mi-select").path = mdiCheckboxMultipleMarkedOutline;
+    $("mi-kiosk").path = mdiPlayBoxOutline;
+    $("mi-print").path = mdiPrinterOutline;
+    $("mi-archive").path = mdiArchiveOutline;
+    $("mi-trash").path = mdiTrashCanOutline;
     $("mi-export").path = mdiFileExportOutline;
     $("mi-export-zip").path = mdiFolderZipOutline;
     $("mi-export-zip-img").path = mdiImageOutline;
@@ -4241,6 +5752,13 @@ class EasyNotesCard extends HTMLElement {
     $("mi-import-dir").path = mdiFolderUploadOutline;
 
     $("add-btn").addEventListener("click", () => this._addNote());
+    this._elTpl.addEventListener("click", () => this._openTemplates(this._elTpl));
+    this._elFilterBtn.addEventListener("click", () => {
+      this._filtersOpen = !this._filtersOpen;
+      this._renderFilters();
+    });
+    this._bindContent();
+    this._bindSelect();
     this._elList.addEventListener("scroll", () => this._updateListFade(), { passive: true });
     this._elSearch.addEventListener("input", () => {
       this._query = this._elSearch.value;
@@ -4248,14 +5766,19 @@ class EasyNotesCard extends HTMLElement {
       else this._render();
     });
     // Verhindert, dass HA-Shortcuts beim Tippen im Shadow DOM auslösen
-    this._elSearch.addEventListener("keydown", (e) => e.stopPropagation());
+    this._elSearch.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") this._elSearch.blur();
+    });
 
     this._elBadge.addEventListener("click", () => {
       this._query = "";
       this._elSearch.value = "";
       this._catFilter = null;
-      this._revealIndex(this._notes.findIndex((n) => this._isDue(n)));
-      const dueNote = this._notes.find((n) => this._isDue(n));
+      this._filters = this._noFilters();
+      this._archive = false;
+      const dueNote = this._sorted(this._pool()).find((n) => this._isDue(n));
+      this._revealNote(dueNote);
       if (dueNote) this._listSel = String(dueNote.id);
       this._setView("notes");
       const first = this._elList.querySelector(".note.due");
@@ -4276,20 +5799,27 @@ class EasyNotesCard extends HTMLElement {
       if (!item) return;
       this._toggleMenu(false);
       const act = item.dataset.act;
-      if (act === "export") this._exportFile();
+      if (act === "select") this._setSelect(true);
+      else if (act === "kiosk") this._setView("kiosk");
+      else if (act === "print") this._print(this._view === "notes" ? this._shown() : this._sorted(this._pool()));
+      else if (act === "archive") this._setArchive(!this._archive);
+      else if (act === "trash") this._openTrash();
+      else if (act === "export") this._exportFile();
       else if (act === "export-zip") this._exportZip();
       else if (act === "export-zip-img") this._exportZip({ images: true });
       else if (act === "copy") this._exportClipboard();
       else if (act === "import") this._elFile.click();
       else if (act === "import-dir") this._elDir.click();
     });
-    this._elMenuWrap.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this._elMenu.classList.contains("open")) {
-        e.stopPropagation();
-        this._toggleMenu(false);
-        this._elBackup.focus();
-      }
-    });
+    for (const el of [this._elMenuWrap, this._elMenu]) {
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && this._elMenu.classList.contains("open")) {
+          e.stopPropagation();
+          this._toggleMenu(false);
+          this._elBackup.focus();
+        }
+      });
+    }
     for (const input of [this._elFile, this._elDir]) {
       input.addEventListener("change", () => {
         const files = [...(input.files || [])];
@@ -4310,8 +5840,12 @@ class EasyNotesCard extends HTMLElement {
     this._elRo.hidden = !ro;
     this._elRo.title = this._t("readOnlyHint");
     this.shadowRoot.getElementById("ro-text").textContent = this._t("readOnly");
-    this.shadowRoot.getElementById("add-btn").style.display = ro ? "none" : "";
-    for (const act of ["import", "import-dir"]) {
+    this.shadowRoot.getElementById("add-btn").style.display = ro || this._archive ? "none" : "";
+    this._elTpl.style.display = ro || this._archive ? "none" : "";
+    if (ro) this._sel = null;
+    const hideTrash = ro || !this._trashDays();
+    this._elMenu.querySelector('.menu-item[data-act="trash"]').style.display = hideTrash ? "none" : "";
+    for (const act of ["import", "import-dir", "select"]) {
       const item = this._elMenu.querySelector(`.menu-item[data-act="${act}"]`);
       if (item) item.style.display = ro ? "none" : "";
     }
@@ -4326,6 +5860,14 @@ class EasyNotesCard extends HTMLElement {
     this._elSearch.placeholder = this._t("search");
     this._elSearch.setAttribute("aria-label", this._t("search"));
     this._elSearchBox.style.display = c.show_search === false ? "none" : "";
+    this._elFilterBtn.style.display = c.show_filters === false ? "none" : "";
+    this._elFilterBtn.title = this._t("filters");
+    this._elFilterBtn.setAttribute("aria-label", this._t("filters"));
+    if (c.show_filters === false) this._filtersOpen = false;
+    this._elTpl.title = this._t("templates");
+    this._elTpl.setAttribute("aria-label", this._t("templates"));
+    this._elContent.classList.toggle("sticky-look", c.sticky_look === true);
+    this._elContent.classList.toggle("swipe-on", c.swipe_actions === true);
     this._elSeg.setAttribute("aria-label", this._t("viewGroup"));
     this._elCatbar.setAttribute("aria-label", this._t("catFilter"));
     for (const [id, key] of [["cb-prev", "catPrev"], ["cb-next", "catNext"]]) {
@@ -4341,12 +5883,18 @@ class EasyNotesCard extends HTMLElement {
     }
     this._elSegLayout.setAttribute("aria-label", this._t("layoutGroup"));
     for (const b of this._elSegLayout.querySelectorAll(".seg-btn")) {
-      const label = this._t(b.dataset.layout === "list" ? "layoutList" : "layoutTiles");
+      const label = this._layoutLabel(b.dataset.layout);
       b.title = label;
       b.setAttribute("aria-label", label);
     }
-    this._elBackup.title = this._t("backup");
-    this._elBackup.setAttribute("aria-label", this._t("backup"));
+    this._elBackup.title = this._t("menu");
+    this._elBackup.setAttribute("aria-label", this._t("menu"));
+    for (const [id, key] of [
+      ["mh-notes", "menuNotes"], ["mh-backup", "backup"], ["ml-select", "select"], ["ml-kiosk", "kiosk"],
+      ["ml-print", "printAll"], ["ml-archive", "archive"], ["ml-trash", "trash"],
+    ]) {
+      this.shadowRoot.getElementById(id).textContent = this._t(key);
+    }
     this.shadowRoot.getElementById("ml-export").textContent = this._t("exportFile");
     this.shadowRoot.getElementById("ml-export-zip").textContent = this._t("exportZip");
     this.shadowRoot.getElementById("ml-export-zip-img").textContent = this._t("exportZipImg");
@@ -4385,6 +5933,10 @@ class EasyNotesCard extends HTMLElement {
     this._elBackup.setAttribute("aria-expanded", String(open));
     window.removeEventListener("pointerdown", this._onOutside, true);
     if (open) {
+      const n = this._notes.filter((x) => x.archived).length;
+      this.shadowRoot.getElementById("mc-archive").textContent = n || "";
+      this.shadowRoot.getElementById("ml-archive").textContent = this._t(this._archive ? "archiveBack" : "archive");
+      this._placePop(this._elMenu, this._elBackup);
       window.addEventListener("pointerdown", this._onOutside, true);
       const first = this._elMenu.querySelector(".menu-item");
       if (first && focusFirst) first.focus();
@@ -4399,11 +5951,9 @@ class EasyNotesCard extends HTMLElement {
     el.hidden = !on;
     this._elTitleWrap.style.display = on || this._elTitle.textContent ? "" : "none";
     if (!on) return;
-    const total = this._notes.length;
-    let shown = total;
-    if (this._view === "notes") shown = this._notes.filter((n) => this._matches(n)).length;
-    else if (this._view === "board") shown = this._notes.filter((n) => this._matchesQuery(n)).length;
-    else if (this._query.trim()) shown = this._notes.filter((n) => this._matchesQuery(n)).length;
+    const pool = this._pool();
+    const total = pool.length;
+    const shown = pool.filter((n) => (this._view === "notes" ? this._matches(n) : this._matchesQuery(n))).length;
     el.replaceChildren();
     let label;
     if (shown !== total) {
@@ -4437,35 +5987,29 @@ class EasyNotesCard extends HTMLElement {
   // ---------- Ansichten ----------
   _setView(view) {
     if (!EASY_VIEWS.includes(view)) return;
-    if (view === "graph" && this._view !== "graph") {
+    if ((view === "graph" || view === "kiosk") && this._view !== view) {
       const h = this._elList.getBoundingClientRect().height;
       if (h > 0) this.style.setProperty("--easy-graph-h", `${Math.round(Math.min(700, Math.max(280, h)))}px`);
     }
+    if (view === "kiosk" || view === "graph") this._sel = null;
     this._view = view;
     this._render();
   }
 
-  // Kacheln oder Liste (Liste nur bei breiter Card). Die Wahl merkt sich jeder Browser.
-  _layoutKey(key = this._storageKey) {
-    return `easy-notes:layout:${key}`;
-  }
-
-  _readLayout(key) {
-    try {
-      return window.localStorage.getItem(this._layoutKey(key)) === "list" ? "list" : "tiles";
-    } catch (_) {
-      return "tiles";
-    }
-  }
-
+  // Darstellung der Notizansicht (Liste nur bei breiter Card). Die Wahl merkt sich jeder Browser.
   _setLayout(mode) {
-    this._layoutMode = mode === "list" ? "list" : "tiles";
-    try {
-      window.localStorage.setItem(this._layoutKey(), this._layoutMode);
-    } catch (_) {
-      /* Speicher nicht verfügbar: gilt bis zum Neuladen */
-    }
+    this._layoutMode = EASY_LAYOUTS.includes(mode) ? mode : null;
+    this._setLocal("layout", this._layoutMode);
     this._render();
+  }
+
+  _layoutNow() {
+    const m = this._layoutMode || this._config.layout || "tiles";
+    return m === "list" && !this._wide ? "tiles" : m;
+  }
+
+  _layoutLabel(mode) {
+    return this._t({ tiles: "layoutTiles", masonry: "layoutMasonry", compact: "layoutCompact", list: "layoutList" }[mode]);
   }
 
   // true, wenn sich "breit" geändert und neu gezeichnet wurde
@@ -4480,19 +6024,39 @@ class EasyNotesCard extends HTMLElement {
   }
 
   _isListMode() {
-    return this._view === "notes" && !!this._wide && this._layoutMode === "list";
+    return this._view === "notes" && this._layoutNow() === "list";
   }
 
   _render() {
     const graph = this._view === "graph";
     const board = this._view === "board";
+    const kiosk = this._view === "kiosk";
     this._applyReadOnly();
+    this._elContent.classList.toggle("kiosk-on", kiosk);
+    this._elKiosk.hidden = !kiosk;
+    this._renderArchBar();
+    this._renderFilters();
+    this._renderSelBar();
+    if (kiosk) {
+      this._closeBoardMenu({ focus: false, render: false });
+      this._boardEls = null;
+      this._rowEls = null;
+      this._noteEls.clear();
+      this._elList.replaceChildren();
+      this._elMore.hidden = true;
+      if (this._graph) this._graph.pause();
+      this._elGraphHost.classList.remove("show");
+      this._renderKiosk();
+      this._updateBadge();
+      return;
+    }
+    this._kioskStop();
     for (const b of this._elSeg.querySelectorAll(".seg-btn")) {
       b.setAttribute("aria-pressed", String(b.dataset.view === this._view));
     }
     this._elSegLayout.hidden = this._view !== "notes" || !this._wide;
     for (const b of this._elSegLayout.querySelectorAll(".seg-btn")) {
-      b.setAttribute("aria-pressed", String(b.dataset.layout === this._layoutMode));
+      b.setAttribute("aria-pressed", String(b.dataset.layout === this._layoutNow()));
     }
     this._elList.style.display = graph ? "none" : "";
     // Im Board sind die Kategorien die Zeilen, die Filter-Leiste entfällt
@@ -4509,7 +6073,7 @@ class EasyNotesCard extends HTMLElement {
       this._noteEls.clear();
       this._elList.replaceChildren();
       if (!this._graph) this._graph = new EasyNotesGraph(this, this._elGraphHost);
-      if (this._loaded) this._graph.setData(this._notes);
+      if (this._loaded) this._graph.setData(this._pool());
       this._graph.applyQuery(this._query);
       this._updateBadge();
     } else if (board) {
@@ -4555,7 +6119,7 @@ class EasyNotesCard extends HTMLElement {
       });
       bar.appendChild(b);
     };
-    mk(this._t("catAll"), this._notes.length, null);
+    mk(this._t("catAll"), this._pool().length, null);
     for (const c of cats) mk(c.name, c.count, c.name);
     // Position halten und den aktiven Filter sichtbar machen
     bar.scrollLeft = keepScroll;
@@ -4659,16 +6223,19 @@ class EasyNotesCard extends HTMLElement {
     this._visibleEls = [];
     this._cols = 0;
     this._rowEls = null;
+    this._visItems = [];
     this._renderCatbar();
-    list.classList.toggle("filtering", this._isFiltering());
-    list.classList.toggle("list-mode", this._isListMode());
+    const mode = this._layoutNow();
+    list.classList.toggle("filtering", !this._canReorder());
+    list.classList.toggle("list-mode", mode === "list");
+    list.classList.toggle("compact-mode", mode === "compact");
     this._updateMore(0);
     if (!this._loaded) {
       this._updateBadge();
       return;
     }
 
-    let items = this._notes.filter((n) => this._matches(n));
+    let items = this._shown();
     // Begrenzung gilt für die normale Ansicht. Suche und Kategorie-Filter zeigen alle Treffer.
     const max = this._config.max_notes;
     // Die Listenansicht zeigt immer alles: die Zeilen links scrollen ohnehin
@@ -4685,8 +6252,9 @@ class EasyNotesCard extends HTMLElement {
       empty.className = "empty";
       empty.appendChild(this._icon(mdiNoteTextOutline));
       const msg = document.createElement("span");
-      if (!this._notes.length) msg.textContent = this._t("empty");
+      if (!this._pool().length) msg.textContent = this._t(this._archive ? "archiveEmpty" : "empty");
       else if (this._query.trim()) msg.textContent = this._t("noResults").replace("{q}", this._query.trim());
+      else if (this._filtersActive()) msg.textContent = this._t("noFilterHits");
       else msg.textContent = this._t("noInCat").replace("{c}", this._catFilter);
       empty.appendChild(msg);
       list.appendChild(empty);
@@ -4695,14 +6263,26 @@ class EasyNotesCard extends HTMLElement {
     }
     if (this._isListMode()) {
       this._renderListMode(items);
+      this._markSelected();
       this._tick();
       this._updateListFade();
       return;
     }
-    this._visibleEls = items.map((note) => this._noteEl(note));
-    this._layout(true);
+    this._visItems = items;
+    if (mode === "compact") {
+      this._renderCompact(items);
+    } else {
+      this._visibleEls = items.map((note) => this._noteEl(note));
+      this._layout(true);
+    }
+    this._markSelected();
     this._tick();
     this._updateListFade();
+  }
+
+  // Notizen der Notizansicht in angezeigter Reihenfolge (ohne Begrenzung durch max_notes)
+  _shown() {
+    return this._sorted(this._pool().filter((n) => this._matches(n)));
   }
 
   // ---------- Board-Ansicht ----------
@@ -4732,7 +6312,7 @@ class EasyNotesCard extends HTMLElement {
     this._cols = 0;
     this._rowEls = null;
     this._boardEls = new Map();
-    list.classList.remove("list-mode", "filtering");
+    list.classList.remove("list-mode", "compact-mode", "filtering");
     list.classList.add("board-mode");
     this._updateMore(0);
     if (!this._loaded) {
@@ -4740,7 +6320,8 @@ class EasyNotesCard extends HTMLElement {
       return;
     }
     const ro = this._readOnly();
-    const items = this._notes.filter((n) => this._matchesQuery(n));
+    const pool = this._pool();
+    const items = this._sorted(pool.filter((n) => this._matchesQuery(n)));
     const listed = new Set(this._catList.map((c) => c.toLowerCase()));
     const lanes = [...this._knownCategories(), null];
     const board = document.createElement("div");
@@ -4748,7 +6329,7 @@ class EasyNotesCard extends HTMLElement {
     board.className = "board" + (wrap ? " wrap" : "");
     board.lang = this._locale(); // für Silbentrennung in schmalen Karten
 
-    if (lanes.length === 1 && !this._notes.length) {
+    if (lanes.length === 1 && !pool.length) {
       const hint = document.createElement("div");
       hint.className = "board-hint";
       hint.textContent = this._t("boardHint");
@@ -4795,7 +6376,7 @@ class EasyNotesCard extends HTMLElement {
           down.addEventListener("click", () => this._moveLane(cat, 1));
           head.append(up, down);
           // Entfernen nur, wenn wirklich keine Notiz (auch keine ausgefilterte) darin liegt
-          if (listed.has(cat.toLowerCase()) && !this._notes.some((n) => this._inLane(n, cat))) {
+          if (listed.has(cat.toLowerCase()) && !pool.some((n) => this._inLane(n, cat))) {
             const del = this._btn({ icon: mdiDelete, title: this._t("boardDelete").replace("{c}", cat), cls: "act del-btn" });
             del.querySelector("ha-svg-icon").classList.add("del-icon");
             del.addEventListener("click", () => this._removeLane(cat));
@@ -4862,6 +6443,7 @@ class EasyNotesCard extends HTMLElement {
     for (const lane of board.querySelectorAll(".bl")) {
       if (keepLeft.has(lane.dataset.key)) lane.querySelector(".bl-track").scrollLeft = keepLeft.get(lane.dataset.key);
     }
+    this._markSelected();
     this._tick();
     this._updateListFade();
   }
@@ -4878,7 +6460,7 @@ class EasyNotesCard extends HTMLElement {
     card.title = ro ? this._t("openNote") : this._t("boardOpen");
 
     const fill = () => {
-      const lines = easyPlainLines(note.text);
+      const lines = easyPlainLines(this._txt(note.text));
       card.style.setProperty("--c", this._colorValue(note.color));
       card.classList.toggle("due", this._isDue(note));
       const top = document.createElement("div");
@@ -4886,6 +6468,7 @@ class EasyNotesCard extends HTMLElement {
       const title = document.createElement("span");
       title.className = "bc-title";
       title.textContent = lines[0] || this._t("emptyNote");
+      if (note.pinned) title.prepend(this._pinIcon());
       top.appendChild(title);
       if (!ro) {
         const menuBtn = document.createElement("button");
@@ -4926,18 +6509,17 @@ class EasyNotesCard extends HTMLElement {
       const meta = document.createElement("div");
       meta.className = "bc-meta";
       // Checklisten-Fortschritt
-      const tasks = note.text.match(/^\s*(?:>\s?)*\s*(?:[-*+]|\d+[.)])\s+\[( |x|X)\]/gm) || [];
-      if (tasks.length) {
-        const done = tasks.filter((t) => /\[(x|X)\]$/.test(t)).length;
+      const tasks = easyTasks(note.text);
+      if (tasks.total) {
         const tc = document.createElement("span");
-        tc.className = "bc-tag" + (done === tasks.length ? " ok" : "");
-        tc.append(this._icon(mdiCheck), document.createTextNode(`${done}/${tasks.length}`));
+        tc.className = "bc-tag" + (tasks.open ? "" : " ok");
+        tc.append(this._icon(mdiCheck), document.createTextNode(`${tasks.done}/${tasks.total}`));
         meta.appendChild(tc);
       }
       if (this._remindersOn() && note.remind_at) {
         const rc = document.createElement("span");
         rc.className = "bc-tag rem";
-        rc.append(this._icon(this._isDue(note) ? mdiBellRing : mdiBell), document.createTextNode(this._fmtReminder(note.remind_at)));
+        rc.append(this._icon(this._isDue(note) ? mdiBellRing : note.repeat ? mdiRepeat : mdiBell), document.createTextNode(this._fmtReminder(note.remind_at)));
         meta.appendChild(rc);
       }
       // Weitere Kategorien der Notiz (die eigene Zeile steht schon im Kopf)
@@ -4985,7 +6567,8 @@ class EasyNotesCard extends HTMLElement {
   // ---------- Board: Werkzeug-Menü einer Karte ----------
   // Gleiche Werkzeuge wie an der Notiz-Kachel (Kategorien, Erinnerung, Farbe, Sichtbarkeit,
   // Löschen), als schwebendes Menü an der Karte, damit man nicht die Ansicht wechseln muss.
-  _openBoardMenu(note, btn) {
+  // tile: Menü der Notiz-Kachel – ohne die Werkzeuge, die dort schon oben stehen
+  _openBoardMenu(note, btn, { tile = false } = {}) {
     const same = this._boardMenu && this._boardMenu.note === note;
     this._closeBoardMenu({ focus: false });
     if (same) return; // zweiter Klick auf denselben Knopf schließt nur
@@ -4999,13 +6582,17 @@ class EasyNotesCard extends HTMLElement {
     this._boardMenu = menu;
     btn.setAttribute("aria-expanded", "true");
 
-    const items = [
+    const tools = [
       { type: "cats", icon: mdiTagOutline, label: this._t("cats") },
       this._remindersOn() ? { type: "reminder", icon: mdiBellOutline, label: this._t("remind") } : null,
       { type: "color", icon: mdiPalette, label: this._t("color") },
       this._visibilityOn() ? { type: "visibility", icon: mdiAccountMultipleOutline, label: this._t("visibility") } : null,
-      { type: "delete", icon: mdiDelete, label: this._t("del"), cls: "danger" },
     ].filter(Boolean);
+    const items = [
+      ...(tile ? [] : tools),
+      ...this._noteActions(note),
+      ...(tile ? [] : [{ type: "delete", icon: mdiDelete, label: this._t("del"), cls: "danger" }]),
+    ];
     if (this._visibilityOn()) this._ensureUsers();
 
     // Karte(n) dieser Notiz im Board aktualisieren, ohne das Board neu zu zeichnen
@@ -5027,7 +6614,8 @@ class EasyNotesCard extends HTMLElement {
         b.className = "bc-pop-item" + (it.cls ? ` ${it.cls}` : "") + (menu.open === it.type ? " on" : "");
         b.dataset.menu = it.type;
         b.setAttribute("role", "menuitem");
-        if (it.type !== "delete") b.setAttribute("aria-expanded", String(menu.open === it.type));
+        if (it.type !== "delete" && !it.run) b.setAttribute("aria-expanded", String(menu.open === it.type));
+        if (it.sep) b.classList.add("sep");
         const ic = this._icon(it.icon);
         const lb = document.createElement("span");
         lb.textContent = it.label;
@@ -5039,6 +6627,15 @@ class EasyNotesCard extends HTMLElement {
           b.appendChild(sub);
         }
         b.addEventListener("click", () => {
+          if (it.run) {
+            this._closeBoardMenu({ focus: false });
+            it.run();
+            return;
+          }
+          if (it.type === "delete" && this._trashDays()) {
+            this._deleteNotes([note]); // Papierkorb: keine Nachfrage nötig
+            return;
+          }
           if (it.type === "delete") {
             menu.confirm = !menu.confirm;
             menu.open = null;
@@ -5159,7 +6756,10 @@ class EasyNotesCard extends HTMLElement {
     if (!m) return null;
     if (m.btn && m.btn.isConnected) return m.btn;
     const cards = this._boardEls && this._boardEls.get(String(m.note.id));
-    const b = cards && cards.map((c) => c.el.querySelector(".bc-menu")).find((x) => x && x.isConnected);
+    const rec = this._noteEls.get(String(m.note.id));
+    const b =
+      (cards && cards.map((c) => c.el.querySelector(".bc-menu")).find((x) => x && x.isConnected)) ||
+      (rec && rec.el.querySelector(".more-btn"));
     if (b) {
       m.btn = b;
       b.setAttribute("aria-expanded", "true");
@@ -5177,6 +6777,11 @@ class EasyNotesCard extends HTMLElement {
       this._closeBoardMenu({ focus: false });
       return;
     }
+    this._placePop(pop, btn);
+  }
+
+  // Schwebendes Menü an einen Knopf heften und im sichtbaren Bereich halten
+  _placePop(pop, btn) {
     pop.style.left = "0px";
     pop.style.top = "0px";
     // Versatz ausgleichen, falls ein Vorfahre fixed-Positionierung verschiebt
@@ -5210,8 +6815,9 @@ class EasyNotesCard extends HTMLElement {
     if (focus) {
       // Fokus zurück zum Menü-Knopf (nach dem Neuzeichnen ggf. in der neuen Zeile)
       const cards = this._boardEls && this._boardEls.get(String(m.note.id));
-      const b = cards && cards[0] && cards[0].el.querySelector(".bc-menu");
-      if (b) b.focus();
+      const rec = this._noteEls.get(String(m.note.id));
+      const b = (cards && cards[0] && cards[0].el.querySelector(".bc-menu")) || (rec && rec.el.querySelector(".more-btn"));
+      if (b && b.focus) b.focus();
     }
   }
 
@@ -5395,7 +7001,7 @@ class EasyNotesCard extends HTMLElement {
   }
 
   _removeLane(cat) {
-    if (this._notes.some((n) => this._inLane(n, cat))) return;
+    if (this._pool().some((n) => this._inLane(n, cat))) return;
     this._catList = this._catList.filter((c) => c.toLowerCase() !== cat.toLowerCase());
     this._scheduleSave();
     this._render();
@@ -5471,7 +7077,7 @@ class EasyNotesCard extends HTMLElement {
   }
 
   _fillRow(row, note) {
-    const lines = easyPlainLines(note.text);
+    const lines = easyPlainLines(this._txt(note.text));
     row.style.setProperty("--c", this._colorValue(note.color));
     row.classList.toggle("due", this._isDue(note));
     const bar = document.createElement("span");
@@ -5479,9 +7085,10 @@ class EasyNotesCard extends HTMLElement {
     const title = document.createElement("span");
     title.className = "lv-title";
     title.textContent = lines[0] || this._t("emptyNote");
+    if (note.pinned) title.prepend(this._pinIcon());
     const date = document.createElement("span");
     date.className = "lv-date";
-    if (note.remind_at && this._remindersOn()) date.appendChild(this._icon(mdiBell));
+    if (note.remind_at && this._remindersOn()) date.appendChild(this._icon(note.repeat ? mdiRepeat : mdiBell));
     date.appendChild(document.createTextNode(this._fmtEdited(note)));
     const snip = document.createElement("span");
     snip.className = "lv-snip";
@@ -5496,7 +7103,9 @@ class EasyNotesCard extends HTMLElement {
   _syncRow(note) {
     if (!this._rowEls) return;
     const row = this._rowEls.get(String(note.id));
-    if (row) this._fillRow(row, note);
+    if (!row) return;
+    if (row.classList.contains("cv-row")) this._fillCompact(row, note);
+    else this._fillRow(row, note);
   }
 
   _updateListFade() {
@@ -5523,6 +7132,7 @@ class EasyNotesCard extends HTMLElement {
     }
     if (!force && cols === this._cols) return;
     this._cols = cols;
+    const masonry = this._layoutNow() === "masonry" && cols > 1;
 
     for (const c of [...list.children]) if (!c.classList.contains("col")) c.remove();
     const colEls = [...list.children];
@@ -5534,22 +7144,52 @@ class EasyNotesCard extends HTMLElement {
     }
     while (colEls.length > cols) colEls.pop().remove();
 
-    colEls.forEach((col, j) => {
-      const want = els.filter((_, i) => i % cols === j);
-      const have = [...col.children];
-      if (want.length === have.length && want.every((e, k) => e === have[k])) return;
-      col.replaceChildren(...want);
-    });
+    const fill = (colOf) =>
+      colEls.forEach((col, j) => {
+        const want = els.filter((_, i) => colOf[i] === j);
+        const have = [...col.children];
+        if (want.length === have.length && want.every((e, k) => e === have[k])) return;
+        col.replaceChildren(...want);
+      });
+    const plain = els.map((_, i) => i % cols);
+    if (!masonry) {
+      fill(plain);
+      return;
+    }
+    // Gestapelt: jede Notiz kommt in die gerade kürzeste Spalte. Dafür müssen die Höhen
+    // bekannt sein, die Notizen also schon in einer (gleich breiten) Spalte stehen
+    if (els.some((e) => !e.parentNode || !e.parentNode.classList || !e.parentNode.classList.contains("col"))) fill(plain);
+    const heights = new Array(cols).fill(0);
+    fill(
+      els.map((e) => {
+        const j = heights.indexOf(Math.min(...heights));
+        heights[j] += e.offsetHeight + 12;
+        return j;
+      })
+    );
   }
 
+  // Nach dem Laden von Bildern stimmen die Höhen nicht mehr: neu stapeln
+  _relayoutSoon() {
+    if (this._view !== "notes" || this._layoutNow() !== "masonry") return;
+    clearTimeout(this._relayoutTimer);
+    this._relayoutTimer = setTimeout(() => {
+      if (!this._busy()) this._layout(true);
+    }, 150);
+  }
+
+  // to = Platz in der angezeigten Reihenfolge
   _moveNote(note, to) {
-    const from = this._notes.indexOf(note);
-    if (from < 0 || to < 0 || to >= this._notes.length || from === to) return false;
-    // Nicht in den versteckten Bereich schieben
-    if (this._visibleEls && to >= this._visibleEls.length) return false;
-    this._notes.splice(from, 1);
-    this._notes.splice(to, 0, note);
-    this._visibleEls = this._notes.map((n) => this._noteEls.get(String(n.id))).filter(Boolean).map((r) => r.el);
+    const vis = this._visItems || [];
+    const from = vis.indexOf(note);
+    const target = vis[to];
+    if (from < 0 || !target || from === to || !this._canReorder()) return false;
+    if (!!target.pinned !== !!note.pinned) return false; // Angeheftete bleiben oben
+    vis.splice(from, 1);
+    vis.splice(to, 0, note);
+    this._notes.splice(this._notes.indexOf(note), 1);
+    this._notes.splice(this._notes.indexOf(target) + (to > from ? 1 : 0), 0, note);
+    this._visibleEls = vis.map((n) => this._noteEls.get(String(n.id))).filter(Boolean).map((r) => r.el);
     this._layout(true);
     this._scheduleSave();
     return true;
@@ -5579,32 +7219,43 @@ class EasyNotesCard extends HTMLElement {
   }
 
   // Versteckte Notiz sichtbar machen (Erinnerung, Öffnen aus dem Netz)
-  _revealIndex(i) {
+  _revealNote(note) {
+    if (!note) return;
     const max = this._config.max_notes;
-    if (max > 0 && i >= max) this._expanded = true;
+    if (max > 0 && this._sorted(this._pool()).indexOf(note) >= max) this._expanded = true;
+    this._openCompact.add(String(note.id));
   }
 
   _openNote(id) {
+    const note = this._byId(id);
     this._query = "";
     this._elSearch.value = "";
     this._catFilter = null;
-    this._revealIndex(this._notes.findIndex((n) => String(n.id) === String(id)));
+    this._filters = this._noFilters();
+    if (note) this._archive = !!note.archived;
+    this._revealNote(note);
     this._listSel = String(id);
     this._setView("notes");
+    this._flash(id);
+    const rec = this._noteEls.get(String(id));
+    const view = rec && rec.el.querySelector(".note-md");
+    if (view) view.focus({ preventScroll: true });
+  }
+
+  _flash(id) {
     const rec = this._noteEls.get(String(id));
     if (!rec) return;
     if (rec.el.scrollIntoView) rec.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     rec.el.classList.remove("flash");
     void rec.el.offsetWidth;
     rec.el.classList.add("flash");
-    const view = rec.el.querySelector(".note-md");
-    if (view) view.focus({ preventScroll: true });
   }
 
   _openCategory(name) {
     this._query = "";
     this._elSearch.value = "";
     this._catFilter = name;
+    this._filters = this._noFilters();
     this._setView("notes");
   }
 
@@ -5698,48 +7349,75 @@ class EasyNotesCard extends HTMLElement {
     const chipText = document.createElement("span");
     chip.append(this._icon(mdiBell), chipText);
     const editorBtn = this._btn({ icon: mdiTextBoxEditOutline, title: this._t("openEditor"), cls: "act editor-btn" });
-    foot.append(edited, footSpacer, visChip, chip);
-    if (!readOnly) foot.append(editorBtn);
+    const bellIcon = chip.querySelector("ha-svg-icon");
+    // Angeheftet: kleiner Knopf zum Lösen
+    const pinChip = document.createElement(readOnly ? "span" : "button");
+    pinChip.className = "pin-chip";
+    pinChip.appendChild(this._icon(mdiPin));
+    pinChip.title = this._t(readOnly ? "pinned" : "unpin");
+    pinChip.setAttribute("aria-label", pinChip.title);
+    if (!readOnly) {
+      pinChip.type = "button";
+      pinChip.addEventListener("click", () => this._togglePin(note));
+    }
+    const moreBtn = this._btn({ icon: mdiDotsVertical, title: this._t("noteMenu"), cls: "act more-btn" });
+    moreBtn.setAttribute("aria-haspopup", "menu");
+    moreBtn.addEventListener("click", () => this._openBoardMenu(note, moreBtn, { tile: true }));
+    const footBtns = document.createElement("span");
+    footBtns.className = "foot-btns";
+    footBtns.append(moreBtn);
+    if (!readOnly) footBtns.append(editorBtn);
+    foot.append(pinChip, edited, footSpacer, visChip, chip, footBtns);
 
-    el.append(top, panel, dueBar, body, cats, foot);
+    // --- Checklisten-Fortschritt ---
+    const prog = document.createElement("div");
+    prog.className = "prog";
 
-    const rec = { el, due: false, refresh: null, edit: null, renderView: null };
+    el.append(top, panel, dueBar, body, prog, cats, foot);
+
+    const rec = { el, due: false, refresh: null, edit: null, renderView: null, ago: null, fresh: false };
     this._noteEls.set(id, rec);
+    const showEdited = () => {
+      edited.textContent = this._editedText(note);
+      edited.title = this._editedTitle(note);
+    };
+    rec.ago = showEdited;
 
     const renderView = () => {
       view.replaceChildren();
       if (note.text.trim()) {
         view.classList.remove("md-placeholder");
-        view.appendChild(this._md(note.text, readOnly ? {} : { onToggle: (line) => toggleTask(line) }));
+        view.appendChild(this._mdNote(note.text, this._taskOpts(note, () => afterTask())));
       } else {
         view.classList.add("md-placeholder");
         view.textContent = this._t("placeholder");
       }
+      view.classList.toggle("hide-done", !!note.hide_done);
       if (body.firstChild !== view) body.replaceChildren(view);
+      this._fillProgress(prog, note, () => afterTask());
       this._syncRow(note);
     };
 
-    // Checklisten-Kästchen in der Ansicht abhaken
-    const toggleTask = (line) => {
-      const lines = note.text.split("\n");
-      if (line < 0 || line >= lines.length) return;
-      const next = lines[line].replace(
-        /^((?:\s*>\s?)*\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]/,
-        (m, p, c) => `${p}[${c === " " ? "x" : " "}]`
-      );
-      if (next === lines[line]) return;
-      lines[line] = next;
-      note.text = lines.join("\n");
-      note.updated = new Date().toISOString();
-      edited.textContent = `${this._t("edited")} ${this._fmtEdited(note)}`;
+    // Checkliste geändert (abgehakt, sortiert, verschoben)
+    const afterTask = () => {
+      showEdited();
       renderView();
-      this._scheduleSave();
     };
+    if (!readOnly) this._bindTaskDrag(view, note, () => afterTask());
 
     const exitEdit = () => {
       if (!ta) return;
       ta = null;
+      // Per Tastenkürzel angelegt und leer geblieben: wieder entfernen
+      if (rec.fresh && !note.text.trim() && this._notes.includes(note)) {
+        this._notes = this._notes.filter((n) => n !== note);
+        this._scheduleSave();
+        this._render();
+        return;
+      }
+      rec.fresh = false;
       renderView();
+      this._calTouch(note);
       this._flush();
     };
 
@@ -5757,15 +7435,15 @@ class EasyNotesCard extends HTMLElement {
       ta.value = note.text; // .value statt innerHTML: kein Escaping-Problem
       ta.addEventListener("input", () => {
         note.text = ta.value;
-        note.updated = new Date().toISOString();
-        edited.textContent = `${this._t("edited")} ${this._fmtEdited(note)}`;
+        this._touch(note);
+        showEdited();
         this._autosize(ta);
         this._scheduleSave();
         this._syncRow(note);
       });
       ta.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Escape") {
+        if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {
           e.preventDefault();
           ta.blur();
         }
@@ -5796,7 +7474,7 @@ class EasyNotesCard extends HTMLElement {
         ta.dispatchEvent(new Event("input"));
       } else {
         note.text = note.text.replace(/\s+$/, "") + (note.text.trim() ? "\n\n" : "") + md;
-        note.updated = new Date().toISOString();
+        this._touch(note);
         renderView();
         this._scheduleSave();
       }
@@ -5804,7 +7482,7 @@ class EasyNotesCard extends HTMLElement {
 
     view.addEventListener("click", (e) => {
       const t = e.target;
-      if (t && t.closest && t.closest("a, input")) return; // Links und Kästchen bedienen, nicht bearbeiten
+      if (t && t.closest && t.closest("a, input, button")) return; // Links und Kästchen bedienen, nicht bearbeiten
       const sel = window.getSelection ? window.getSelection() : null;
       if (sel && !sel.isCollapsed && String(sel).trim()) return; // Text markieren ist kein Bearbeiten
       enterEdit();
@@ -5846,9 +7524,11 @@ class EasyNotesCard extends HTMLElement {
       chip.classList.toggle("show", has);
       chip.classList.toggle("overdue", due);
       chipText.textContent = has ? this._fmtReminder(note.remind_at) : "";
+      bellIcon.path = has && note.repeat ? mdiRepeat : mdiBell;
+      chip.title = has && note.repeat ? this._t("repeats")[note.repeat] : "";
       dueLabel.textContent = this._t("due");
-      const e = this._fmtEdited(note);
-      edited.textContent = e ? `${this._t("edited")} ${e}` : "";
+      pinChip.classList.toggle("show", !!note.pinned);
+      showEdited();
       renderCats();
       const vl = visOn ? this._visLabel(note) : "";
       visChipText.textContent = vl;
@@ -5917,15 +7597,6 @@ class EasyNotesCard extends HTMLElement {
       }
     };
 
-    const setReminder = (d) => {
-      this._setReminder(note, d);
-      refresh();
-    };
-    const clearReminder = () => {
-      this._clearReminder(note);
-      refresh();
-    };
-
     // --- Ereignisse ---
     editorBtn.addEventListener("click", () => this._openEditor(note));
 
@@ -5933,29 +7604,37 @@ class EasyNotesCard extends HTMLElement {
     if (visBtn) visBtn.addEventListener("click", () => togglePanel("visibility"));
     palBtn.addEventListener("click", () => togglePanel("color"));
     if (bellBtn) bellBtn.addEventListener("click", () => togglePanel("reminder"));
-    snoozeBtn.addEventListener("click", () => setReminder(new Date(Date.now() + snoozeMin * 60000)));
-    doneBtn.addEventListener("click", () => clearReminder());
+    snoozeBtn.addEventListener("click", () => {
+      this._snooze(note);
+      refresh();
+    });
+    doneBtn.addEventListener("click", () => {
+      this._doneReminder(note);
+      refresh();
+    });
 
     delBtn.addEventListener("click", () => {
-      // Mit Bildern erst nachfragen (sie werden mit gelöscht bzw. bleiben liegen)
-      if (this._ownImagesOf(note).length) togglePanel("delete");
-      else this._deleteNote(note);
+      // Mit Papierkorb ohne Nachfrage (Rückgängig ist möglich). Ohne Papierkorb bei Notizen
+      // mit Bildern erst nachfragen (sie werden mit gelöscht bzw. bleiben liegen)
+      if (!this._trashDays() && this._ownImagesOf(note).length) togglePanel("delete");
+      else this._deleteNotes([note]);
     });
 
     handle.addEventListener("pointerdown", (e) => this._startDrag(e, el, note));
     handle.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (this._isFiltering()) return;
+      if (!this._canReorder()) return;
       const back = e.key === "ArrowUp" || e.key === "ArrowLeft";
       const fwd = e.key === "ArrowDown" || e.key === "ArrowRight";
       if (!back && !fwd) return;
       e.preventDefault();
-      const idx = this._notes.indexOf(note);
+      const idx = this._visItems.indexOf(note);
       if (!this._moveNote(note, back ? idx - 1 : idx + 1)) return;
       handle.focus();
       if (el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
     });
 
+    if (!readOnly && this._config.swipe_actions === true) this._bindSwipe(el, note);
     refresh();
     return el;
   }
@@ -5965,7 +7644,39 @@ class EasyNotesCard extends HTMLElement {
   _md(text, opts) {
     const el = easyMdRender(text, opts);
     this._resolveMedia(el);
+    this._fillLive(el);
+    if (this._config.hashtags === false) for (const b of el.querySelectorAll(".md-tag")) b.replaceWith(b.textContent);
     return el;
+  }
+
+  // Notiztext darstellen: mit note_title wird die erste Zeile zur Überschrift,
+  // der Rest normal als Markdown (Zeilennummern fürs Abhaken bleiben korrekt)
+  _mdNote(text, opts = {}) {
+    if (this._config.note_title !== true) return this._md(text, opts);
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const i = lines.findIndex((l) => l.trim());
+    if (i < 0 || !easyTitleLine(lines[i])) return this._md(text, opts);
+    const frag = document.createDocumentFragment();
+    const h = document.createElement("div");
+    h.className = "note-title";
+    h.setAttribute("role", "heading");
+    h.setAttribute("aria-level", "3");
+    // Markdown-Überschriftzeichen ("## ") weglassen, Fett/Links usw. bleiben erhalten
+    easyMdInline(lines[i].replace(/^\s*#{1,6}\s+/, "").replace(/\s+#+\s*$/, "").trim(), h);
+    this._resolveMedia(h);
+    this._fillLive(h);
+    if (this._config.hashtags === false) for (const b of h.querySelectorAll(".md-tag")) b.replaceWith(b.textContent);
+    frag.appendChild(h);
+    const rest = lines.slice(i + 1);
+    if (rest.join("").trim()) {
+      const off = i + 1;
+      const o = { ...opts, base: off };
+      if (opts.onToggle) o.onToggle = (line) => opts.onToggle(line + off);
+      frag.appendChild(this._md(rest.join("\n"), o));
+    } else {
+      h.classList.add("solo"); // nur die Überschrift: keine Trennlinie ohne Text darunter
+    }
+    return frag;
   }
 
   _resolveMedia(root) {
@@ -6055,11 +7766,17 @@ class EasyNotesCard extends HTMLElement {
     );
   }
 
-  // Eigene Bilder einer Notiz, die keine andere Notiz mehr verwendet
-  _ownImagesOf(note) {
+  // Eigene Bilder einer Notiz (oder mehrerer), die sonst nirgends mehr verwendet werden –
+  // weder in anderen Notizen noch im Papierkorb noch in eigenen Vorlagen
+  _ownImagesOf(notes) {
+    const list = Array.isArray(notes) ? notes : [notes];
+    const ids = new Set(list.map((n) => String(n.id)));
     const others = new Set();
-    for (const n of this._notes) if (n !== note) for (const im of easyMediaImages(n.text)) others.add(im);
-    return easyMediaImages(note.text).filter((p) => this._isOwnImage(p) && !others.has(p));
+    for (const n of [...this._notes, ...this._trash]) {
+      if (!ids.has(String(n.id))) for (const im of easyMediaImages(n.text)) others.add(im);
+    }
+    for (const t of this._templates || []) for (const im of easyMediaImages(t.text)) others.add(im);
+    return [...new Set(list.flatMap((n) => easyMediaImages(n.text)))].filter((p) => this._isOwnImage(p) && !others.has(p));
   }
 
   _isAdmin() {
@@ -6108,7 +7825,7 @@ class EasyNotesCard extends HTMLElement {
     const no = this._btn({ label: this._t("cancel"), size: "s" });
     no.addEventListener("click", cancel);
     const yes = this._btn({ label: this._t("menuDeleteYes"), appearance: "filled", variant: "danger", size: "s" });
-    yes.addEventListener("click", () => this._deleteNote(note));
+    yes.addEventListener("click", () => this._deleteNotes([note]));
     row.append(no, yes);
     box.appendChild(row);
     return box;
@@ -6204,21 +7921,59 @@ class EasyNotesCard extends HTMLElement {
   }
 
   // ---------- Werkzeuge einer Notiz (Notiz-Kachel und Board-Menü) ----------
-  _setReminder(note, d) {
+  _setReminder(note, d, { repeat } = {}) {
     this._dismissSidebar(note);
     note.remind_at = d.toISOString();
+    delete note.notified;
+    delete note.remind_base;
+    if (repeat !== undefined) {
+      if (repeat) note.repeat = repeat;
+      else delete note.repeat;
+    }
+    // Monatsende merken: 31. bleibt der 31., auch wenn ein kurzer Monat dazwischenliegt
+    if (note.repeat && d.getDate() > 28) note.repeat_day = d.getDate();
+    else delete note.repeat_day;
+    this._notifyFailed.delete(String(note.id));
+    this._scheduleSave();
+    this._calSync(note);
+    this._tick();
+  }
+
+  _clearReminder(note, { keepEvent = false } = {}) {
+    this._dismissSidebar(note);
+    for (const k of ["remind_at", "notified", "repeat", "repeat_day", "remind_base"]) delete note[k];
+    this._notifyFailed.delete(String(note.id));
+    this._scheduleSave();
+    if (keepEvent) delete note.cal;
+    else this._calSync(note);
+  }
+
+  // Später erinnern: bei einer Wiederholung zählt weiter der ursprüngliche Termin
+  _snooze(note) {
+    this._dismissSidebar(note);
+    if (note.repeat && !note.remind_base) note.remind_base = note.remind_at;
+    note.remind_at = new Date(Date.now() + this._config.snooze_minutes * 60000).toISOString();
     delete note.notified;
     this._notifyFailed.delete(String(note.id));
     this._scheduleSave();
     this._tick();
   }
 
-  _clearReminder(note) {
+  // Erledigt: wiederkehrende Erinnerung springt auf den nächsten Termin, sonst ist sie weg
+  _doneReminder(note) {
+    const next = note.repeat && easyNextRemind(note.remind_base || note.remind_at, note.repeat, note.repeat_day);
+    if (!next) {
+      this._clearReminder(note, { keepEvent: true });
+      return;
+    }
     this._dismissSidebar(note);
-    delete note.remind_at;
+    note.remind_at = next.toISOString();
+    delete note.remind_base;
     delete note.notified;
     this._notifyFailed.delete(String(note.id));
     this._scheduleSave();
+    this._tick();
+    this._toast(this._t("nextRemind").replace("{d}", this._fmtReminder(note.remind_at)));
   }
 
   // Kategorien hinzufügen (kommagetrennt). true = geändert
@@ -6285,15 +8040,28 @@ class EasyNotesCard extends HTMLElement {
     input.min = easyToLocalInput(new Date());
     input.setAttribute("aria-label", this._t("remind"));
     if (note.remind_at) input.value = easyToLocalInput(new Date(note.remind_at));
+    // Wiederholung: gilt für den gewählten Termin (oder sofort, wenn schon einer gesetzt ist)
+    const rep = document.createElement("select");
+    rep.className = "cat-select";
+    rep.setAttribute("aria-label", this._t("repeat"));
+    rep.title = this._t("repeat");
+    for (const [k, label] of Object.entries(this._t("repeats"))) rep.appendChild(new Option(label, k === "none" ? "" : k));
+    rep.value = note.repeat || "";
+    rep.addEventListener("keydown", (e) => e.stopPropagation());
+    rep.addEventListener("change", () => {
+      if (!note.remind_at) return;
+      this._setReminder(note, new Date(note.remind_base || note.remind_at), { repeat: rep.value });
+      done();
+    });
     input.addEventListener("change", () => {
       const d = new Date(input.value);
       if (input.value && !isNaN(d.getTime())) {
-        this._setReminder(note, d);
+        this._setReminder(note, d, { repeat: rep.value });
         done();
       }
     });
     input.addEventListener("keydown", (e) => e.stopPropagation());
-    frag.appendChild(input);
+    frag.append(input, rep);
 
     const chips = document.createElement("div");
     chips.className = "chips";
@@ -6313,7 +8081,7 @@ class EasyNotesCard extends HTMLElement {
     for (const [key, make] of presets) {
       const b = this._btn({ label: this._t(key), appearance: "outlined", size: "xs" });
       b.addEventListener("click", () => {
-        this._setReminder(note, make());
+        this._setReminder(note, make(), { repeat: rep.value });
         done();
       });
       chips.appendChild(b);
@@ -6327,6 +8095,14 @@ class EasyNotesCard extends HTMLElement {
       chips.appendChild(rm);
     }
     frag.appendChild(chips);
+    const cal = this._calEntity();
+    if (cal) {
+      const hint = document.createElement("div");
+      hint.className = "vis-hint";
+      const st = this._hass && this._hass.states && this._hass.states[cal];
+      hint.textContent = this._t("calHint").replace("{c}", (st && st.attributes && st.attributes.friendly_name) || cal);
+      frag.appendChild(hint);
+    }
     return frag;
   }
 
@@ -6463,20 +8239,96 @@ class EasyNotesCard extends HTMLElement {
     return frag;
   }
 
-  // Notiz löschen (Kachel und Board-Menü), ihre eigenen Bilder im Medienordner mit
-  _deleteNote(note) {
-    if (this._boardMenu && this._boardMenu.note === note) this._closeBoardMenu({ focus: false, render: false });
-    const imgs = this._ownImagesOf(note);
-    this._dismissSidebar(note);
-    this._notes = this._notes.filter((n) => n !== note);
+  // Notizen löschen: in den Papierkorb (mit Rückgängig) oder – ohne Papierkorb – endgültig,
+  // dann samt ihren eigenen Bildern im Medienordner
+  async _deleteNotes(list) {
+    const notes = list.map((n) => this._byId(n.id)).filter(Boolean);
+    if (!notes.length || this._readOnly()) return;
+    if (this._boardMenu && notes.includes(this._boardMenu.note)) this._closeBoardMenu({ focus: false, render: false });
+    const days = this._trashDays();
+    const imgs = days ? [] : this._ownImagesOf(notes);
+    const now = new Date().toISOString();
+    const items = easyClone(notes).map((n, i) => ({ ...n, deleted: now, pos: this._notes.indexOf(notes[i]) }));
+    for (const n of notes) {
+      this._dismissSidebar(n);
+      if (n.cal) this._calRemove(n.cal, n.id);
+      if (this._sel) this._sel.delete(String(n.id));
+    }
+    for (const n of items) delete n.cal;
+    this._notes = this._notes.filter((n) => !notes.includes(n));
+    if (this._sel && !this._sel.size) this._sel = null;
     this._render();
+    if (!days) {
+      this._scheduleSave();
+      this._dropHistory(items.map((n) => n.id));
+      if (imgs.length) this._removeImages(imgs);
+      return;
+    }
+    // Erst in den Papierkorb schreiben, dann aus den Notizen entfernen: geht dabei etwas
+    // schief, ist die Notiz höchstens doppelt vorhanden, aber nie weg
+    const ids = new Set(items.map((n) => String(n.id)));
+    this._saving++;
+    let ok = false;
+    try {
+      const v = await this._extraUpdate("trash", (cur) => ({
+        items: [...items, ...(cur.items || []).filter((x) => !ids.has(String(x.id)))],
+      }));
+      this._trash = v.items;
+      ok = true;
+    } catch (e) {
+      console.error("Easy Notes: Papierkorb nicht erreichbar", e);
+    } finally {
+      this._saving = Math.max(0, this._saving - 1);
+    }
+    if (!ok) {
+      this._putBack(items);
+      this._setError(this._t("trashError"));
+      return;
+    }
     this._scheduleSave();
-    if (imgs.length) this._removeImages(imgs);
+    this._toast(this._t("trashed").replace("{n}", this._count(items.length, "nNotes")), () => this._restore([...ids]));
+  }
+
+  // Notizen an ihren alten Platz zurücklegen (schon vorhandene bleiben unberührt)
+  _putBack(items) {
+    let n = 0;
+    for (const it of [...items].sort((a, b) => (a.pos || 0) - (b.pos || 0))) {
+      if (this._byId(it.id)) continue;
+      this._notes.splice(Math.min(it.pos ?? 0, this._notes.length), 0, this._normalize(it));
+      n++;
+    }
+    this._render();
+    return n;
+  }
+
+  // Aus dem Papierkorb zurückholen
+  async _restore(ids) {
+    const want = new Set(ids.map(String));
+    try {
+      await this._extraChain;
+      const cur = await this._extraGet("trash");
+      const items = (cur.items || []).filter((x) => want.has(String(x.id)));
+      if (!items.length) return;
+      this._putBack(items);
+      for (const it of items) {
+        const n = this._byId(it.id);
+        if (n && n.remind_at) this._calSync(n);
+      }
+      this._dirty = true;
+      await this._flush();
+      if (this._dirty) return; // Speichern fehlgeschlagen: im Papierkorb lassen
+      const v = await this._extraUpdate("trash", (c) => ({ items: (c.items || []).filter((x) => !want.has(String(x.id))) }));
+      this._trash = v.items;
+      this._toast(this._t("restored").replace("{n}", this._count(items.length, "nNotes")));
+    } catch (e) {
+      console.error("Easy Notes: Wiederherstellen fehlgeschlagen", e);
+      this._setError(this._t("saveError"));
+    }
   }
 
   // ---------- Verschieben (Maus und Touch) ----------
   _startDrag(e, el, note) {
-    if (this._isFiltering()) return;
+    if (!this._canReorder()) return;
     if (e.button !== undefined && e.button > 0) return;
     e.preventDefault();
     const list = this._elList;
@@ -6508,8 +8360,8 @@ class EasyNotesCard extends HTMLElement {
       const inside = (r) => px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
       if (!inside(base)) {
         const target = (this._visibleEls || []).find((c) => c !== el && inside(c.getBoundingClientRect()));
-        const tNote = target && this._notes.find((n) => String(n.id) === target.dataset.id);
-        if (tNote && this._moveNote(note, this._notes.indexOf(tNote))) place(ev);
+        const tNote = target && this._byId(target.dataset.id);
+        if (tNote && this._moveNote(note, this._visItems.indexOf(tNote))) place(ev);
       }
       if (list.scrollHeight > list.clientHeight) {
         const lr = list.getBoundingClientRect();
@@ -6540,8 +8392,9 @@ class EasyNotesCard extends HTMLElement {
 
   // ---------- Aktionen ----------
   // category: aus einer Board-Zeile (null = ohne Kategorie, undefined = wie bisher)
-  _addNote({ category } = {}) {
-    if (!this._loaded || this._readOnly()) return; // nicht über ungeladene Daten schreiben
+  // template: { text, color, categories }, fresh: leer gebliebene Notiz wieder entfernen
+  _addNote({ category, template, fresh = false } = {}) {
+    if (!this._loaded || this._readOnly() || this._archive) return; // nicht über ungeladene Daten schreiben
     const key =
       this._config.note_color === "random"
         ? EASY_COLOR_KEYS[Math.floor(Math.random() * EASY_COLOR_KEYS.length)]
@@ -6558,14 +8411,30 @@ class EasyNotesCard extends HTMLElement {
     this._listSel = String(newId);
     const note = {
       id: newId,
-      text: "",
-      color: key,
-      categories,
-      updated: new Date().toISOString(),
+      text: template ? this._tplText(template.text) : "",
+      color: (template && template.color) || key,
+      categories: template ? easyCleanCats([...(template.categories || []), ...categories]) : categories,
+      created: new Date().toISOString(),
     };
+    this._touch(note);
+    if (template) this._rememberCats(note.categories);
     this._notes.unshift(note);
     this._query = "";
     this._elSearch.value = "";
+    this._filters = this._noFilters();
+    this._sel = null;
+    this._openCompact.add(String(newId));
+    if (template) {
+      this._scheduleSave();
+      if (board) {
+        this._render();
+        this._focusBoardCard(note);
+      } else {
+        this._setView("notes");
+        this._flash(newId);
+      }
+      return;
+    }
     if (board) {
       // Im Board direkt im Editor-Popup schreiben
       this._render();
@@ -6576,8 +8445,14 @@ class EasyNotesCard extends HTMLElement {
     if (this._view !== "notes") this._setView("notes");
     else this._render();
     this._scheduleSave();
-    const rec = this._noteEls.get(String(this._notes[0].id));
-    if (rec && rec.edit) rec.edit();
+    const rec = this._noteEls.get(String(newId));
+    if (rec && rec.edit) {
+      rec.fresh = fresh;
+      rec.edit();
+    } else if (!rec) {
+      // Durch Sortierung und Begrenzung nicht sichtbar: im Editor schreiben
+      this._openEditor(note, { fresh: true });
+    }
   }
 
   // ---------- Editor-Popup ----------
@@ -6600,6 +8475,7 @@ class EasyNotesCard extends HTMLElement {
           <span class="ed-close-slot"></span>
         </div>
         <div class="ed-tools" role="toolbar"></div>
+        <div class="ed-insert" hidden></div>
         <div class="ed-panes">
           <textarea class="ed-ta" spellcheck="true"></textarea>
           <div class="ed-preview md"></div>
@@ -6681,6 +8557,18 @@ class EasyNotesCard extends HTMLElement {
       }
     });
 
+    // Home Assistant: Live-Wert oder Aktions-Knopf einfügen
+    ed.insert = $(".ed-insert");
+    const haSep = document.createElement("span");
+    haSep.className = "ed-sep";
+    tools.appendChild(haSep);
+    for (const [kind, icon, key] of [["live", mdiPulse, "insLive"], ["action", mdiGestureTapButton, "insAction"]]) {
+      const b = this._btn({ icon, title: t(key), size: "s" });
+      b.dataset.insert = kind;
+      b.addEventListener("click", () => this._edInsertPanel(kind));
+      tools.appendChild(b);
+    }
+
     // Fußzeile
     const foot = $(".ed-foot");
     const cancel = this._btn({ label: t("cancel"), size: "m" });
@@ -6758,6 +8646,7 @@ class EasyNotesCard extends HTMLElement {
     ed.cats = [...(note.categories || [])];
     ed.origCats = [...ed.cats];
     this._edRenderCats();
+    this._edInsertPanel(null);
     ed.confirm.hidden = true;
     ed.dlg.style.setProperty("--c", this._colorValue(note.color));
     this._edMode("write");
@@ -6801,7 +8690,7 @@ class EasyNotesCard extends HTMLElement {
     ed.preview.replaceChildren();
     if (ed.ta.value.trim()) {
       ed.preview.classList.remove("md-placeholder");
-      ed.preview.appendChild(this._md(ed.ta.value));
+      ed.preview.appendChild(this._mdNote(ed.ta.value));
     } else {
       ed.preview.classList.add("md-placeholder");
       ed.preview.textContent = this._t("previewEmpty");
@@ -6952,7 +8841,8 @@ class EasyNotesCard extends HTMLElement {
     }
     if (note.text !== text) {
       note.text = text;
-      note.updated = new Date().toISOString();
+      this._touch(note);
+      this._calTouch(note);
     }
     const catsChanged = JSON.stringify(cats) !== JSON.stringify(note.categories || []);
     if (catsChanged) {
@@ -7143,7 +9033,7 @@ class EasyNotesCard extends HTMLElement {
   }
 
   // ---------- Markdown-Export / -Import ----------
-  _toMarkdown() {
+  _toMarkdown(notes = this._notes) {
     const t = (k) => this._t(k);
     const loc = this._locale();
     const colors = this._t("colors");
@@ -7156,11 +9046,11 @@ class EasyNotesCard extends HTMLElement {
       hour: "2-digit",
       minute: "2-digit",
     });
-    out.push(`> ${t("mdExportedAt")} ${stamp} (${this._count(this._notes.length, "nNotes")}).`);
+    out.push(`> ${t("mdExportedAt")} ${stamp} (${this._count(notes.length, "nNotes")}).`);
     out.push(`> ${t("mdHint")}`, "");
     // Festgelegte Kategorien (Board-Zeilen und Reihenfolge) für den Import mitschreiben
     if (this._catList.length) out.push(this._catListComment(), "");
-    for (const n of this._notes) {
+    for (const n of notes) {
       out.push("---", "");
       const meta = [];
       if ((n.categories || []).length) meta.push(`${t("mdCategories")}: ${n.categories.join(", ")}`);
@@ -7183,6 +9073,7 @@ class EasyNotesCard extends HTMLElement {
       if (n.updated) data.updated = n.updated;
       if (n.time) data.time = n.time;
       if (Array.isArray(n.visible_to)) data.visible_to = n.visible_to;
+      for (const k of EASY_EXTRA_FIELDS) if (n[k]) data[k] = n[k];
       // "--" ist in HTML-Kommentaren nicht erlaubt, daher maskieren
       const json = JSON.stringify(data).replace(/--/g, "-\\u002d");
       out.push(`<!-- easy-note:start ${json} -->`, ...lines, "<!-- easy-note:end -->", "");
@@ -7270,6 +9161,7 @@ class EasyNotesCard extends HTMLElement {
       }
       const existing = parsed.structured ? byId.get(String(n.id)) : null;
       if (existing) {
+        if (existing.cal) n.cal = existing.cal; // Kalendertermin gehört weiter zur Notiz
         this._notes[this._notes.indexOf(existing)] = n;
         byId.set(String(n.id), n);
         updated++;
@@ -7531,11 +9423,11 @@ class EasyNotesCard extends HTMLElement {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
-  _exportFile() {
-    const md = this._toMarkdown();
+  _exportFile(notes = this._notes) {
+    const md = this._toMarkdown(notes);
     try {
       this._download(new Blob([md], { type: "text/markdown;charset=utf-8" }), `easy-notes-${this._dateStamp()}.md`);
-      this._setMessage(this._t("exported").replace("{n}", this._count(this._notes.length, "nNotes")));
+      this._setMessage(this._t("exported").replace("{n}", this._count(notes.length, "nNotes")));
     } catch (e) {
       console.warn("Easy Notes: Export fehlgeschlagen", e);
       this._exportClipboard();
@@ -7554,6 +9446,7 @@ class EasyNotesCard extends HTMLElement {
     if (n.remind_at) fm.push(`reminder: ${q(n.remind_at)}`);
     if (n.updated) fm.push(`updated: ${q(n.updated)}`);
     if (Array.isArray(n.visible_to)) fm.push(`visible_to: [${n.visible_to.map(q).join(", ")}]`);
+    for (const k of EASY_EXTRA_FIELDS) if (n[k]) fm.push(`${k}: ${typeof n[k] === "string" ? q(n[k]) : n[k]}`);
     if (position) fm.push(`position: ${position}`);
     fm.push("---");
     return `${fm.join("\n")}\n${n.text}\n`;
@@ -7669,6 +9562,1729 @@ class EasyNotesCard extends HTMLElement {
     return ok;
   }
 
+  // ---------- Weitere Speicher: Papierkorb, Verlauf, Vorlagen ----------
+  // Liegen neben den Notizen unter eigenen Schlüsseln, damit der Hauptspeicher klein bleibt.
+  // Änderungen sind Funktionen auf dem aktuellen Stand im Speicher (lesen, ändern, schreiben).
+  _trashDays() {
+    const d = this._config.trash_days;
+    return Number.isInteger(d) && d > 0 ? d : 0;
+  }
+
+  async _extraGet(name) {
+    const type = this._storageMode === "shared" ? "frontend/get_system_data" : "frontend/get_user_data";
+    const res = await this._hass.callWS({ type, key: `${this._storageKey}__${name}` });
+    return (res && res.value) || {};
+  }
+
+  _extraUpdate(name, change) {
+    const hass = this._hass;
+    const key = `${this._storageKey}__${name}`;
+    const scope = this._storageMode === "shared" ? "system" : "user";
+    const run = async () => {
+      const res = await hass.callWS({ type: `frontend/get_${scope}_data`, key });
+      const cur = (res && res.value) || {};
+      const next = change(JSON.parse(JSON.stringify(cur)));
+      if (!next) return cur;
+      await hass.callWS({ type: `frontend/set_${scope}_data`, key, value: next });
+      return next;
+    };
+    const p = this._extraChain.then(run, run);
+    this._extraChain = p.catch(() => {});
+    return p;
+  }
+
+  // Papierkorb laden und Abgelaufenes endgültig löschen (samt Bildern und Verlauf)
+  async _purgeTrash() {
+    try {
+      this._trash = (await this._extraGet("trash")).items || [];
+      const days = this._trashDays();
+      if (!days || !this._trash.length) return;
+      const limit = Date.now() - days * 86400000;
+      const old = this._trash.filter((n) => new Date(n.deleted).getTime() < limit);
+      if (old.length) await this._forget(old);
+    } catch (e) {
+      console.warn("Easy Notes: Papierkorb nicht verfügbar", e);
+    }
+  }
+
+  // Papierkorb-Einträge endgültig löschen
+  async _forget(items) {
+    if (this._templates === null) await this._loadTemplates();
+    const ids = new Set(items.map((n) => String(n.id)));
+    const live = new Set(this._notes.map((n) => String(n.id)));
+    const imgs = this._ownImagesOf(items.filter((n) => !live.has(String(n.id))));
+    const v = await this._extraUpdate("trash", (c) => ({ items: (c.items || []).filter((x) => !ids.has(String(x.id))) }));
+    this._trash = v.items;
+    this._dropHistory([...ids].filter((id) => !live.has(id)));
+    if (imgs.length) await this._removeImages(imgs);
+  }
+
+  _dropHistory(ids) {
+    const del = new Set(ids.map(String));
+    this._extraUpdate("history", (c) => {
+      const notes = c.notes || {};
+      const keep = Object.fromEntries(Object.entries(notes).filter(([id]) => !del.has(id)));
+      return Object.keys(keep).length === Object.keys(notes).length ? null : { notes: keep };
+    }).catch(() => {});
+  }
+
+  // Bisherigen Text geänderter Notizen aufheben. Änderungen innerhalb von 5 Minuten zählen
+  // als ein Stand. Hat ein anderes Gerät dieselbe Notiz geändert und unser Stand gewinnt,
+  // landet dessen Text ebenfalls im Verlauf.
+  _recordHistory(base, local, remote) {
+    if (this._config.note_history === false || this._readOnly()) return;
+    const B = new Map(base.map((n) => [String(n.id), n]));
+    const R = new Map(remote.map((n) => [String(n.id), n]));
+    const now = Date.now();
+    const add = [];
+    for (const n of local) {
+      const id = String(n.id);
+      const b = B.get(id);
+      if (!b || b.text === n.text) continue;
+      const last = this._histMark.get(id) || 0;
+      this._histMark.set(id, now);
+      if (now - last > EASY_HISTORY_GAP && b.text.trim()) add.push([id, b]);
+      const r = R.get(id);
+      if (r && r.text !== b.text && r.text !== n.text && r.text.trim()) add.push([id, r]);
+    }
+    if (add.length) this._addHistory(add).catch((e) => console.warn("Easy Notes: Verlauf nicht gespeichert", e));
+  }
+
+  _addHistory(list) {
+    return this._extraUpdate("history", (c) => {
+      const notes = c.notes || {};
+      for (const [id, n] of list) {
+        const cur = notes[id] || [];
+        if (cur[0] && cur[0].text === n.text) continue;
+        const v = { t: n.updated || new Date().toISOString(), text: n.text };
+        if (n.updated_by) v.by = n.updated_by;
+        notes[id] = [v, ...cur].slice(0, EASY_HISTORY_MAX);
+      }
+      return { notes };
+    });
+  }
+
+  // ---------- Hinweise, Dialoge, Menüs ----------
+  // Hinweis unten am Bildschirm (von Home Assistant), optional mit "Rückgängig"
+  _toast(message, undo) {
+    const detail = { message, duration: undo ? 8000 : 4000 };
+    if (undo) detail.action = { text: this._t("undo"), action: undo };
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail, bubbles: true, composed: true }));
+  }
+
+  // Dialog mit Titel, Inhalt und Fußzeile. close() schließt, onClose danach
+  _sheet(title, cls = "", onClose = null) {
+    const dlg = document.createElement("dialog");
+    dlg.className = `editor sheet ${cls}`.trim();
+    const box = document.createElement("div");
+    box.className = "ed";
+    const head = document.createElement("div");
+    head.className = "ed-head";
+    const h = document.createElement("h3");
+    h.className = "ed-title";
+    h.textContent = title;
+    const tools = document.createElement("div");
+    tools.className = "sheet-tools";
+    const x = this._btn({ icon: mdiClose, title: this._t("close"), size: "m" });
+    head.append(h, tools, x);
+    const body = document.createElement("div");
+    body.className = "sheet-body";
+    const foot = document.createElement("div");
+    foot.className = "ed-foot sheet-foot";
+    box.append(head, body, foot);
+    dlg.appendChild(box);
+    let open = true;
+    const close = () => {
+      if (!open) return;
+      open = false;
+      this._sheets--;
+      if (typeof dlg.close === "function" && dlg.open) dlg.close();
+      dlg.remove();
+      if (onClose) onClose();
+    };
+    x.addEventListener("click", close);
+    dlg.addEventListener("close", close);
+    dlg.addEventListener("keydown", (e) => e.stopPropagation()); // keine HA-Tastenkürzel auslösen
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) close();
+    });
+    this._sheets++;
+    this.shadowRoot.appendChild(dlg);
+    if (typeof dlg.showModal === "function") dlg.showModal();
+    else dlg.setAttribute("open", "");
+    return { dlg, h, tools, body, foot, close };
+  }
+
+  // Kleines Menü an einem Knopf. build(pop, close) füllt es
+  _popup(btn, label, build) {
+    const same = this._pop && this._pop.btn === btn;
+    if (this._pop) this._pop.close();
+    if (same) return;
+    const pop = document.createElement("div");
+    pop.className = "bc-pop";
+    pop.setAttribute("role", "menu");
+    pop.setAttribute("aria-label", label);
+    const place = () => this._placePop(pop, btn);
+    const outside = (e) => {
+      const path = e.composedPath ? e.composedPath() : [];
+      if (!path.includes(pop) && !path.includes(btn)) close();
+    };
+    const close = () => {
+      if (!this._pop || this._pop.pop !== pop) return;
+      this._pop = null;
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      pop.remove();
+      btn.setAttribute("aria-expanded", "false");
+    };
+    pop.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      const all = [...pop.querySelectorAll(".bc-pop-item")];
+      const i = all.indexOf(e.target);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+        btn.focus();
+      } else if (i >= 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault();
+        all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus();
+      }
+    });
+    this._pop = { pop, btn, close, place };
+    this.shadowRoot.appendChild(pop);
+    btn.setAttribute("aria-expanded", "true");
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    build(pop, close);
+    place();
+    const first = pop.querySelector(".bc-pop-item");
+    if (first) first.focus();
+  }
+
+  _popItem(icon, label, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "bc-pop-item";
+    b.setAttribute("role", "menuitem");
+    const s = document.createElement("span");
+    s.textContent = label;
+    b.append(this._icon(icon), s);
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  // Funktionen im ⋮-Menü einer Notiz
+  _noteActions(note) {
+    const id = note.id;
+    const now = (f) => () => {
+      const n = this._byId(id);
+      if (n) f(n);
+    };
+    const ro = this._readOnly();
+    const t = (k) => this._t(k);
+    return [
+      !ro && { type: "pin", sep: true, icon: note.pinned ? mdiPinOff : mdiPinOutline, label: t(note.pinned ? "unpin" : "pin"), run: now((n) => this._togglePin(n)) },
+      { type: "read", icon: mdiFullscreen, label: t("read"), run: now((n) => this._openReader(n)) },
+      !ro && {
+        type: "archive",
+        icon: note.archived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline,
+        label: t(note.archived ? "archiveRemove" : "archiveAdd"),
+        run: now((n) => this._archiveNotes([n], !n.archived)),
+      },
+      !ro && { type: "select", icon: mdiCheckboxMultipleMarkedOutline, label: t("select"), run: now((n) => this._setSelect(true, n.id)) },
+      !ro && this._config.note_history !== false && { type: "history", icon: mdiHistory, label: t("history"), run: now((n) => this._openHistory(n)) },
+      !ro && { type: "template", icon: mdiFileDocumentPlusOutline, label: t("tplSave"), run: now((n) => this._saveTemplate(n)) },
+      { type: "print", sep: true, icon: mdiPrinterOutline, label: t("print"), run: now((n) => this._print([n])) },
+      { type: "qr", icon: mdiQrcode, label: t("qr"), run: now((n) => this._openQr(n)) },
+    ].filter(Boolean);
+  }
+
+  _pinIcon() {
+    const i = this._icon(mdiPin);
+    i.classList.add("pin-ico");
+    return i;
+  }
+
+  _togglePin(note) {
+    if (note.pinned) delete note.pinned;
+    else note.pinned = true;
+    this._scheduleSave();
+    this._render();
+  }
+
+  // ---------- Archiv ----------
+  _archiveNotes(list, on) {
+    const notes = list.map((n) => this._byId(n.id)).filter((n) => n && !!n.archived !== on);
+    if (!notes.length || this._readOnly()) return;
+    for (const n of notes) {
+      if (on) {
+        this._dismissSidebar(n);
+        n.archived = new Date().toISOString();
+      } else {
+        delete n.archived;
+      }
+      this._calSync(n);
+    }
+    this._sel = null;
+    this._scheduleSave();
+    this._render();
+    const ids = notes.map((n) => ({ id: n.id }));
+    this._toast(this._t(on ? "archived" : "unarchived").replace("{n}", this._count(notes.length, "nNotes")), () =>
+      this._archiveNotes(ids, !on)
+    );
+  }
+
+  _setArchive(on) {
+    this._archive = on;
+    this._catFilter = null;
+    this._filters = this._noFilters();
+    this._sel = null;
+    if (on && this._view !== "board") this._view = "notes";
+    this._render();
+  }
+
+  _renderArchBar() {
+    const bar = this._elArchBar;
+    bar.hidden = !this._archive;
+    if (!this._archive) return;
+    const s = document.createElement("span");
+    s.textContent = this._t("archiveMode").replace("{n}", this._count(this._pool().length, "nNotes"));
+    const back = this._btn({ icon: mdiChevronLeft, label: this._t("archiveBack"), size: "s" });
+    back.addEventListener("click", () => this._setArchive(false));
+    bar.replaceChildren(this._icon(mdiArchiveOutline), s, back);
+  }
+
+  // ---------- Sortieren und filtern ----------
+  _renderFilters() {
+    const btn = this._elFilterBtn;
+    const box = this._elFilters;
+    const active = this._filtersActive();
+    const kiosk = this._view === "kiosk";
+    const show = !kiosk && this._loaded && (this._filtersOpen || active);
+    const noRow = this._config.show_search === false && this._config.show_filters === false;
+    this._elSearchRow.style.display = noRow ? "none" : "";
+    btn.classList.toggle("on", active || this._sortMode() !== "manual");
+    btn.setAttribute("aria-expanded", String(show));
+    box.hidden = !show;
+    if (!show) {
+      box.replaceChildren();
+      return;
+    }
+    const keep = this.shadowRoot.activeElement && box.contains(this.shadowRoot.activeElement) ? this.shadowRoot.activeElement.dataset.f : null;
+    box.replaceChildren();
+    const f = this._filters;
+    const pool = this._pool();
+    const mkSelect = (id, title, options, value, onPick) => {
+      const s = document.createElement("select");
+      s.className = "cat-select f-select";
+      s.dataset.f = id;
+      s.title = title;
+      s.setAttribute("aria-label", title);
+      for (const [v, label] of options) s.appendChild(new Option(label, v));
+      s.value = value;
+      s.addEventListener("keydown", (e) => e.stopPropagation());
+      s.addEventListener("change", () => onPick(s.value));
+      box.appendChild(s);
+    };
+    if (this._view !== "graph") {
+      mkSelect("sort", this._t("sort"), Object.entries(this._t("sorts")), this._sortMode(), (v) => {
+        this._sort = v;
+        this._setLocal("sort", v);
+        this._render();
+      });
+    }
+    // Auf schmalen Cards fehlt der Umschalter im Kopf, dann steht die Darstellung hier
+    if (this._view === "notes" && !this._wide) {
+      const modes = EASY_LAYOUTS.filter((m) => m !== "list").map((m) => [m, this._layoutLabel(m)]);
+      mkSelect("layout", this._t("layoutPick"), modes, this._layoutNow(), (v) => this._setLayout(v));
+    }
+    const chip = (id, label, on, toggle, cls = "") => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `fchip ${cls}${on ? " active" : ""}`.trim();
+      b.dataset.f = id;
+      b.setAttribute("aria-pressed", String(!!on));
+      if (cls === "f-color") {
+        b.title = label;
+        b.setAttribute("aria-label", label);
+      } else {
+        b.textContent = label;
+      }
+      b.addEventListener("click", () => {
+        toggle();
+        this._render();
+      });
+      box.appendChild(b);
+      return b;
+    };
+    const flags = [
+      ["pinned", "fPinned", (n) => n.pinned],
+      this._remindersOn() ? ["reminder", "fReminder", (n) => n.remind_at] : null,
+      ["images", "fImages", (n) => new RegExp(EASY_IMG_RE.source).test(n.text)],
+      ["open", "fOpen", (n) => easyTasks(n.text).open > 0],
+    ];
+    for (const fl of flags) {
+      if (fl && (f[fl[0]] || pool.some(fl[2]))) chip(fl[0], this._t(fl[1]), f[fl[0]], () => (f[fl[0]] = !f[fl[0]]));
+    }
+    const names = this._t("colors");
+    const colors = [...new Set(pool.map((n) => n.color || "blue"))];
+    if (colors.length > 1 || f.color) {
+      colors.sort((a, b) => (EASY_COLOR_KEYS.indexOf(a) + 100) % 100 - (EASY_COLOR_KEYS.indexOf(b) + 100) % 100);
+      for (const c of colors) {
+        const label = this._t("fColor").replace("{c}", names[c] || this._t("colorCustom"));
+        chip(`color-${c}`, label, f.color === c, () => (f.color = f.color === c ? null : c), "f-color").style.setProperty("--c", this._colorValue(c));
+      }
+    }
+    if (this._config.hashtags !== false) {
+      const tags = new Map();
+      for (const n of pool) {
+        for (const t of easyTags(n.text)) {
+          const k = t.toLowerCase();
+          tags.set(k, { name: tags.has(k) ? tags.get(k).name : t, n: (tags.has(k) ? tags.get(k).n : 0) + 1 });
+        }
+      }
+      const top = [...tags.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 15);
+      if (f.tag && !top.some((t) => t.name.toLowerCase() === f.tag.toLowerCase())) top.push({ name: f.tag, n: 0 });
+      for (const t of top) {
+        const on = !!f.tag && f.tag.toLowerCase() === t.name.toLowerCase();
+        chip(`tag-${t.name}`, `#${t.name}`, on, () => (f.tag = on ? null : t.name), "f-tag");
+      }
+    }
+    if (active) {
+      const r = chip("reset", this._t("fReset"), false, () => (this._filters = this._noFilters()), "f-reset");
+      r.prepend(this._icon(mdiClose));
+    }
+    const again = keep && [...box.children].find((e) => e.dataset.f === keep);
+    if (again) again.focus();
+  }
+
+  // ---------- Mehrfachauswahl ----------
+  _setSelect(on, id) {
+    this._sel = on && !this._readOnly() ? new Set(id !== undefined ? [String(id)] : []) : null;
+    if (this._sel && this._view !== "board") this._view = "notes";
+    this._render();
+  }
+
+  _selNotes() {
+    return this._notes.filter((n) => this._sel && this._sel.has(String(n.id)));
+  }
+
+  // Im Auswahlmodus wählt ein Klick die Notiz aus, statt sie zu bedienen
+  _bindSelect() {
+    const l = this._elList;
+    const hit = (e) => (this._sel && e.target.closest ? e.target.closest("[data-id]") : null);
+    const stop = (e) => {
+      if (hit(e)) e.stopPropagation();
+    };
+    const toggle = (e) => {
+      const el = hit(e);
+      if (!el) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const id = el.dataset.id;
+      if (this._sel.has(id)) this._sel.delete(id);
+      else this._sel.add(id);
+      this._markSelected();
+      this._renderSelBar();
+    };
+    l.addEventListener("pointerdown", stop, true);
+    l.addEventListener("click", toggle, true);
+    l.addEventListener("dblclick", stop, true);
+    l.addEventListener(
+      "keydown",
+      (e) => {
+        if (!this._sel) return;
+        if (e.key === "Enter" || e.key === " ") toggle(e);
+        else if (e.key === "Escape") this._setSelect(false);
+      },
+      true
+    );
+  }
+
+  _markSelected() {
+    const l = this._elList;
+    l.classList.toggle("selecting", !!this._sel);
+    for (const el of l.querySelectorAll("[data-id]")) el.classList.toggle("sel", !!this._sel && this._sel.has(el.dataset.id));
+  }
+
+  _renderSelBar() {
+    const bar = this._elSelBar;
+    if (this._sel) for (const id of [...this._sel]) if (!this._byId(id)) this._sel.delete(id);
+    bar.hidden = !this._sel || this._view === "kiosk" || this._view === "graph";
+    if (bar.hidden) {
+      bar.replaceChildren();
+      return;
+    }
+    const notes = this._selNotes();
+    const none = !notes.length;
+    const visible = this._view === "board" ? this._pool().filter((n) => this._matchesQuery(n)) : this._shown();
+    const cnt = document.createElement("span");
+    cnt.className = "sel-cnt";
+    cnt.textContent = this._t("selCount").replace("{n}", notes.length);
+    const all = this._btn({ label: this._t("selAll"), size: "s" });
+    all.addEventListener("click", () => {
+      this._sel = new Set(notes.length === visible.length ? [] : visible.map((n) => String(n.id)));
+      this._markSelected();
+      this._renderSelBar();
+    });
+
+    const save = () => {
+      this._scheduleSave();
+      this._render();
+    };
+    const cat = document.createElement("select");
+    cat.className = "cat-select";
+    cat.disabled = none;
+    cat.setAttribute("aria-label", this._t("selCat"));
+    cat.appendChild(new Option(this._t("selCat"), ""));
+    const known = this._knownCategories();
+    for (const [mode, label] of [["add", "selCatAdd"], ["move", "selCatMove"]]) {
+      const g = document.createElement("optgroup");
+      g.label = this._t(label);
+      known.forEach((c, i) => g.appendChild(new Option(c, `${mode}:${i}`)));
+      if (mode === "move") g.appendChild(new Option(this._t("selCatNone"), "none"));
+      if (g.children.length) cat.appendChild(g);
+    }
+    cat.addEventListener("change", () => {
+      const [mode, i] = cat.value.split(":");
+      const name = known[i];
+      for (const n of notes) {
+        if (mode === "none") n.categories = [];
+        else if (mode === "move") n.categories = [name];
+        else n.categories = easyCleanCats([...(n.categories || []), name]);
+      }
+      if (name) this._rememberCats([name]);
+      save();
+    });
+
+    const col = document.createElement("select");
+    col.className = "cat-select";
+    col.disabled = none;
+    col.setAttribute("aria-label", this._t("selColor"));
+    col.appendChild(new Option(this._t("selColor"), ""));
+    for (const [k, label] of Object.entries(this._t("colors"))) col.appendChild(new Option(label, k));
+    col.addEventListener("change", () => {
+      for (const n of notes) n.color = col.value;
+      save();
+    });
+
+    const mk = (icon, title, run, cls = "") => {
+      const b = this._btn({ icon, title, size: "s", cls: `act ${cls}`.trim() });
+      if (none) b.setAttribute("disabled", "");
+      b.addEventListener("click", () => {
+        if (this._selNotes().length) run(this._selNotes());
+      });
+      return b;
+    };
+    const pinned = !none && notes.every((n) => n.pinned);
+    const del = mk(mdiDelete, this._t("del"), (l) => this._askDelete(l, bar), "del-btn");
+    del.querySelector("ha-svg-icon").classList.add("del-icon");
+    const done = this._btn({ label: this._t("selDone"), appearance: "filled", variant: "brand", size: "s" });
+    done.addEventListener("click", () => this._setSelect(false));
+    bar.replaceChildren(
+      cnt,
+      all,
+      cat,
+      col,
+      mk(pinned ? mdiPinOff : mdiPinOutline, this._t(pinned ? "unpin" : "pin"), (l) => {
+        for (const n of l) {
+          if (pinned) delete n.pinned;
+          else n.pinned = true;
+        }
+        save();
+      }),
+      mk(this._archive ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline, this._t(this._archive ? "archiveRemove" : "archiveAdd"), (l) =>
+        this._archiveNotes(l, !this._archive)
+      ),
+      mk(mdiFileExportOutline, this._t("selExport"), (l) => this._exportFile(l)),
+      mk(mdiPrinterOutline, this._t("print"), (l) => this._print(l)),
+      del,
+      done
+    );
+  }
+
+  // Mehrere löschen: ohne Papierkorb vorher nachfragen
+  _askDelete(list, bar) {
+    if (this._trashDays()) {
+      this._deleteNotes(list);
+      return;
+    }
+    const q = document.createElement("span");
+    q.className = "sel-cnt";
+    q.textContent = `${this._t("trashForever")}: ${this._count(list.length, "nNotes")}?`;
+    const no = this._btn({ label: this._t("cancel"), size: "s" });
+    no.addEventListener("click", () => this._renderSelBar());
+    const yes = this._btn({ label: this._t("menuDeleteYes"), appearance: "filled", variant: "danger", size: "s" });
+    yes.addEventListener("click", () => this._deleteNotes(list));
+    bar.replaceChildren(q, no, yes);
+  }
+
+  // ---------- Kompakte Ansicht ----------
+  _renderCompact(items) {
+    const box = document.createElement("div");
+    box.className = "cv";
+    this._rowEls = new Map();
+    for (const note of items) {
+      const id = String(note.id);
+      const item = document.createElement("div");
+      item.className = "cv-item";
+      item.dataset.id = id;
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "cv-row";
+      this._rowEls.set(id, row);
+      const fill = () => {
+        const open = this._openCompact.has(id);
+        row.setAttribute("aria-expanded", String(open));
+        item.classList.toggle("open", open);
+        const old = item.querySelector(".note");
+        if (old) old.remove();
+        this._noteEls.delete(id);
+        if (open) item.appendChild(this._noteEl(note));
+      };
+      this._fillCompact(row, note);
+      row.addEventListener("click", () => {
+        if (this._openCompact.has(id)) this._openCompact.delete(id);
+        else this._openCompact.add(id);
+        fill();
+        this._updateListFade();
+      });
+      item.appendChild(row);
+      fill();
+      box.appendChild(item);
+    }
+    this._elList.appendChild(box);
+  }
+
+  _fillCompact(row, note) {
+    row.style.setProperty("--c", this._colorValue(note.color));
+    row.classList.toggle("due", this._isDue(note));
+    const bar = document.createElement("span");
+    bar.className = "lv-bar";
+    const title = document.createElement("span");
+    title.className = "cv-title";
+    title.textContent = easyFirstLine(this._txt(note.text), 160) || this._t(EASY_IMG_RE.test(note.text) ? "imgNote" : "emptyNote");
+    EASY_IMG_RE.lastIndex = 0;
+    const info = document.createElement("span");
+    info.className = "cv-info";
+    const tasks = easyTasks(note.text);
+    if (tasks.total) info.append(`${tasks.done}/${tasks.total}`);
+    if (note.pinned) info.appendChild(this._pinIcon());
+    if (note.remind_at && this._remindersOn()) info.appendChild(this._icon(this._isDue(note) ? mdiBellRing : note.repeat ? mdiRepeat : mdiBell));
+    const arrow = this._icon(mdiChevronDown);
+    arrow.classList.add("cv-arrow");
+    row.replaceChildren(bar, title, info, arrow);
+  }
+
+  // ---------- Checklisten ----------
+  // Optionen fürs Rendern: Abhaken und (mit checklist_tools) Griffe zum Umsortieren
+  _taskOpts(note, changed) {
+    if (this._readOnly()) return {};
+    const opts = {
+      onToggle: (line) => {
+        if (this._toggleTask(note, line)) changed();
+      },
+    };
+    if (this._config.checklist_tools !== false) {
+      opts.grip = () => {
+        const g = document.createElement("button");
+        g.type = "button";
+        g.className = "task-grip";
+        g.title = this._t("taskDrag");
+        g.setAttribute("aria-label", this._t("taskDrag"));
+        g.appendChild(this._icon(mdiDragVertical));
+        return g;
+      };
+    }
+    return opts;
+  }
+
+  _setText(note, text) {
+    if (note.text === text) return false;
+    note.text = text;
+    this._touch(note);
+    this._scheduleSave();
+    return true;
+  }
+
+  _toggleTask(note, line) {
+    const lines = note.text.split("\n");
+    if (line < 0 || line >= lines.length) return false;
+    lines[line] = lines[line].replace(EASY_TASK_RE, (m, p, c) => `${p}[${c === " " ? "x" : " "}]`);
+    return this._setText(note, lines.join("\n"));
+  }
+
+  _fillProgress(host, note, changed) {
+    const { total, done } = easyTasks(note.text);
+    host.replaceChildren();
+    host.classList.toggle("show", total > 0 && this._config.checklist_tools !== false);
+    if (!total || this._config.checklist_tools === false) return;
+    const label = this._t("taskProgress").replace("{d}", done).replace("{t}", total);
+    const bar = document.createElement("span");
+    bar.className = "prog-bar" + (done === total ? " full" : "");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(total));
+    bar.setAttribute("aria-valuenow", String(done));
+    bar.setAttribute("aria-label", label);
+    bar.title = label;
+    const fill = document.createElement("span");
+    fill.style.width = `${Math.round((done / total) * 100)}%`;
+    bar.appendChild(fill);
+    const n = document.createElement("span");
+    n.className = "prog-n";
+    n.textContent = `${done}/${total}`;
+    host.append(bar, n);
+    if (this._readOnly() || !done) return;
+    const mk = (icon, title, run) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "prog-btn";
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      b.appendChild(this._icon(icon));
+      b.addEventListener("click", () => {
+        run();
+        changed();
+      });
+      host.appendChild(b);
+    };
+    mk(note.hide_done ? mdiEyeOutline : mdiEyeOffOutline, this._t(note.hide_done ? "taskShow" : "taskHide"), () => {
+      if (note.hide_done) delete note.hide_done;
+      else note.hide_done = true;
+      this._scheduleSave();
+    });
+    if (done < total) mk(mdiArrowCollapseDown, this._t("taskSort"), () => this._setText(note, easySortDone(note.text.split("\n")).join("\n")));
+    mk(mdiCheckboxBlankOffOutline, this._t("taskReset"), () => {
+      let fence = false;
+      const lines = note.text.split("\n").map((l) => {
+        if (EASY_FENCE_RE.test(l)) fence = !fence;
+        return fence ? l : l.replace(EASY_TASK_RE, "$1[ ]");
+      });
+      this._setText(note, lines.join("\n"));
+    });
+  }
+
+  // Punkte per Griff verschieben (Maus, Touch, Pfeiltasten), innerhalb ihrer Liste
+  _bindTaskDrag(view, note, changed) {
+    const siblings = (li) => [...li.parentNode.children].filter((x) => x.dataset.line !== undefined);
+    const apply = (order, focusLine) => {
+      const lines = note.text.split("\n");
+      const blocks = easyListBlocks(lines, order[0]);
+      const at = new Map(blocks.map((b, i) => [b.start, i]));
+      const idx = order.map((l) => at.get(l));
+      // Ausgeblendete und normale Punkte derselben Liste behalten ihren Platz
+      if (idx.some((i) => i === undefined)) {
+        changed();
+        return false;
+      }
+      const slots = [...idx].sort((a, b) => a - b);
+      const full = blocks.map((_, i) => i);
+      slots.forEach((s, k) => (full[s] = idx[k]));
+      const chunks = blocks.map((b) => lines.slice(b.start, b.end));
+      const next = [...lines.slice(0, blocks[0].start), ...easyJoinBlocks(chunks, full), ...lines.slice(blocks[blocks.length - 1].end)];
+      const ok = this._setText(note, next.join("\n"));
+      changed();
+      if (focusLine !== undefined) {
+        let l = blocks[0].start;
+        for (const i of full) {
+          if (blocks[i].start === focusLine) break;
+          l += chunks[i].length;
+        }
+        const g = view.querySelector(`li[data-line="${l}"] > .task-grip`);
+        if (g) g.focus();
+      }
+      return ok;
+    };
+    view.addEventListener("keydown", (e) => {
+      const grip = e.target.closest && e.target.closest(".task-grip");
+      if (!grip || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const li = grip.closest("li");
+      const order = siblings(li).map((x) => Number(x.dataset.line));
+      const i = order.indexOf(Number(li.dataset.line));
+      const j = i + (e.key === "ArrowUp" ? -1 : 1);
+      if (j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      apply(order, Number(li.dataset.line));
+    });
+    view.addEventListener("pointerdown", (e) => {
+      const grip = e.target.closest && e.target.closest(".task-grip");
+      if (!grip || (e.button !== undefined && e.button > 0)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const li = grip.closest("li");
+      const before = siblings(li).map((x) => Number(x.dataset.line));
+      this._dragging = true;
+      li.classList.add("task-drag");
+      const move = (ev) => {
+        const others = siblings(li).filter((x) => x !== li && x.offsetParent !== null);
+        const ref = others.find((x) => {
+          const r = x.getBoundingClientRect();
+          return ev.clientY < r.top + r.height / 2;
+        });
+        if (ref) {
+          if (li.nextSibling !== ref) ref.parentNode.insertBefore(li, ref);
+        } else if (others.length) {
+          const lastEl = others[others.length - 1];
+          if (lastEl.nextSibling !== li) lastEl.after(li);
+        }
+      };
+      const end = (ev) => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+        li.classList.remove("task-drag");
+        this._dragging = false;
+        const order = siblings(li).map((x) => Number(x.dataset.line));
+        if (ev.type === "pointercancel") changed();
+        else if (order.join() !== before.join()) apply(order);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+    });
+  }
+
+  // ---------- Live-Werte und Aktionen ----------
+  // Zustand (oder Attribut) einer Entität, formatiert wie in Home Assistant. null = gibt es nicht
+  _live(entity, attr) {
+    const h = this._hass;
+    const st = h && h.states && h.states[entity];
+    if (!st) return null;
+    try {
+      if (attr) {
+        const v = st.attributes && st.attributes[attr];
+        if (v === undefined) return null;
+        return String(typeof h.formatEntityAttributeValue === "function" ? h.formatEntityAttributeValue(st, attr) : v);
+      }
+      if (typeof h.formatEntityState === "function") return String(h.formatEntityState(st));
+    } catch (_) {
+      /* unten ohne Formatierung */
+    }
+    if (attr) return String(st.attributes[attr]);
+    const u = st.attributes && st.attributes.unit_of_measurement;
+    return u ? `${st.state} ${u}` : String(st.state);
+  }
+
+  // Text mit eingesetzten Live-Werten (für Titel, Vorschau, Benachrichtigung)
+  _txt(text) {
+    const s = String(text || "");
+    return s.includes("{{") ? s.replace(EASY_LIVE_RE, (m, e, a) => this._live(e, a) ?? "–") : s;
+  }
+
+  _fillLive(root) {
+    for (const b of root.querySelectorAll(".live")) this._fillLiveEl(b);
+  }
+
+  _fillLiveEl(b) {
+    const { entity, attr } = b.dataset;
+    const v = this._live(entity, attr);
+    b.classList.toggle("missing", v === null);
+    b.textContent = v === null ? "–" : v;
+    const st = this._hass && this._hass.states && this._hass.states[entity];
+    b.title = v === null ? this._t("liveMissing").replace("{e}", attr ? `${entity}.${attr}` : entity) : (st.attributes && st.attributes.friendly_name) || entity;
+  }
+
+  // Neue Zustände: nur geänderte Werte nachführen, ohne neu zu zeichnen
+  _updateLive(old) {
+    if (!this._loaded) return;
+    const states = (this._hass && this._hass.states) || {};
+    const changed = (e) => !old || old[e] !== states[e];
+    for (const b of this.shadowRoot.querySelectorAll(".live")) if (changed(b.dataset.entity)) this._fillLiveEl(b);
+    if (!this._boardEls && !this._rowEls) return;
+    for (const n of this._notes) {
+      if (!n.text.includes("{{")) continue;
+      if (![...n.text.matchAll(EASY_LIVE_RE)].some((m) => changed(m[1]))) continue;
+      for (const bc of (this._boardEls && this._boardEls.get(String(n.id))) || []) bc.fill();
+      this._syncRow(n);
+    }
+  }
+
+  // Klicks auf Live-Werte, Aktions-Knöpfe und Schlagwörter (überall in der Card)
+  _bindContent() {
+    const use = () => (this._lastUse = Date.now());
+    this.shadowRoot.addEventListener("pointerdown", use, true);
+    this.shadowRoot.addEventListener("keydown", use, true);
+    this.shadowRoot.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".live, .md-action, .md-tag");
+      if (!b) return;
+      e.preventDefault();
+      if (b.classList.contains("live")) {
+        this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: b.dataset.entity }, bubbles: true, composed: true }));
+      } else if (b.classList.contains("md-action")) {
+        this._runAction(b);
+      } else {
+        this._openTag(b.dataset.tag);
+      }
+    });
+    // Geladene Bilder ändern die Höhe
+    this.shadowRoot.addEventListener("load", () => this._relayoutSoon(), true);
+  }
+
+  _openTag(tag) {
+    if ((this._ed && this._ed.note) || this._view === "kiosk") return;
+    for (const d of this.shadowRoot.querySelectorAll("dialog.sheet[open]")) d.close();
+    this._filters = { ...this._noFilters(), tag };
+    this._render();
+  }
+
+  _runAction(btn) {
+    const act = easyAction(btn.dataset.action);
+    if (!act || !this._hass) return;
+    const name = `${act.domain}.${act.service}`;
+    const label = btn.dataset.label || btn.textContent;
+    btn.dataset.label = label;
+    // Schlösser, Alarmanlage, Tore usw. erst nach einem zweiten Klick
+    if (EASY_ACTION_CONFIRM.has(act.domain) && !btn.classList.contains("sure")) {
+      btn.classList.add("sure");
+      btn.textContent = this._t("actionSure").replace("{l}", label);
+      btn._timer = setTimeout(() => {
+        btn.classList.remove("sure");
+        btn.textContent = label;
+      }, 4000);
+      return;
+    }
+    clearTimeout(btn._timer);
+    btn.classList.remove("sure");
+    btn.textContent = label;
+    btn.classList.add("busy");
+    Promise.resolve(this._hass.callService(act.domain, act.service, act.data, act.target))
+      .then(() => this._toast(this._t("actionDone").replace("{l}", label)))
+      .catch((e) => {
+        console.warn("Easy Notes: Aktion fehlgeschlagen", name, e);
+        this._toast(`${this._t("actionError").replace("{a}", name)}${e && e.message ? ` ${e.message}` : ""}`);
+      })
+      .finally(() => btn.classList.remove("busy"));
+  }
+
+  // Editor: Entität suchen und als Live-Wert oder Aktions-Knopf einfügen (ohne Code-Eingabe)
+  _edInsertPanel(kind) {
+    const box = this._ed.insert;
+    const same = kind && !box.hidden && box.dataset.kind === kind;
+    box.replaceChildren();
+    box.hidden = !kind || same;
+    for (const b of this._ed.dlg.querySelectorAll("[data-insert]")) b.classList.toggle("on", !box.hidden && b.dataset.insert === kind);
+    if (box.hidden) return;
+    box.dataset.kind = kind;
+    const states = (this._hass && this._hass.states) || {};
+    const nameOf = (id) => (states[id] && states[id].attributes && states[id].attributes.friendly_name) || id;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "cat-input";
+    input.placeholder = this._t("insSearch");
+    input.setAttribute("aria-label", this._t("insSearch"));
+    input.setAttribute("autocomplete", "off");
+    const hits = document.createElement("div");
+    hits.className = "ins-hits";
+    const form = document.createElement("div");
+    form.className = "ins-form";
+    const insert = (md) => {
+      const ta = this._ed.ta;
+      const at = ta.selectionStart;
+      this._edReplace(at, ta.selectionEnd, md, at + md.length, at + md.length);
+      this._edInsertPanel(null);
+      ta.focus();
+    };
+    const pick = (id) => {
+      hits.replaceChildren();
+      input.value = nameOf(id);
+      const sel = document.createElement("select");
+      sel.className = "cat-select";
+      const go = this._btn({ label: this._t("insBtn"), appearance: "filled", variant: "brand", size: "s" });
+      if (kind === "live") {
+        sel.setAttribute("aria-label", this._t("insAttr"));
+        sel.appendChild(new Option(`${this._t("insAttr")}: ${this._live(id) ?? "–"}`, ""));
+        for (const [k, v] of Object.entries(states[id].attributes || {})) {
+          if (/^[A-Za-z0-9_]+$/.test(k) && ["string", "number", "boolean"].includes(typeof v) && !["friendly_name", "icon", "entity_picture"].includes(k)) {
+            sel.appendChild(new Option(`${k}: ${String(v).slice(0, 40)}`, k));
+          }
+        }
+        go.addEventListener("click", () => insert(`{{${id}${sel.value ? `.${sel.value}` : ""}}}`));
+        form.replaceChildren(sel, go);
+        return;
+      }
+      const domain = id.split(".")[0];
+      const services = (this._hass.services && this._hass.services[domain]) || {};
+      const names = Object.keys(services).filter((s) => s !== "reload");
+      const first = ["toggle", "press", "turn_on", "start", "trigger", "open_cover"].find((s) => names.includes(s)) || names[0];
+      sel.setAttribute("aria-label", this._t("insAction"));
+      for (const s of names) sel.appendChild(new Option((services[s] && services[s].name) || s, s));
+      sel.value = first || "";
+      const label = document.createElement("input");
+      label.type = "text";
+      label.className = "cat-input";
+      label.maxLength = 60;
+      label.setAttribute("aria-label", this._t("insLabel"));
+      label.placeholder = this._t("insLabel");
+      label.value = nameOf(id);
+      if (!names.length) go.setAttribute("disabled", "");
+      go.addEventListener("click", () => {
+        const text = (label.value.trim() || nameOf(id)).replace(/[[\]\n]/g, "");
+        if (sel.value) insert(`[${text}](action:${domain}.${sel.value}:${id})`);
+      });
+      form.replaceChildren(sel, label, go);
+    };
+    const search = () => {
+      const q = input.value.trim().toLowerCase();
+      form.replaceChildren();
+      hits.replaceChildren();
+      const skip = kind === "action" ? /^(sensor|binary_sensor|weather|sun|zone|person|device_tracker|event)\./ : /^$/;
+      const words = q.split(/\s+/);
+      const list = Object.keys(states)
+        .filter((id) => !skip.test(id))
+        .filter((id) => words.every((w) => id.includes(w) || nameOf(id).toLowerCase().includes(w)))
+        .sort((a, b) => nameOf(a).localeCompare(nameOf(b), this._locale()))
+        .slice(0, 8);
+      for (const id of list) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ins-hit";
+        const n = document.createElement("span");
+        n.textContent = nameOf(id);
+        const s = document.createElement("small");
+        s.textContent = `${id} · ${this._live(id) ?? "–"}`;
+        b.append(n, s);
+        b.addEventListener("click", () => pick(id));
+        hits.appendChild(b);
+      }
+      if (!list.length) hits.textContent = this._t("insNone");
+    };
+    input.addEventListener("input", search);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        const b = hits.querySelector(".ins-hit");
+        if (b) b.click();
+      }
+    });
+    box.append(input, hits, form);
+    search();
+    input.focus();
+  }
+
+  // ---------- Vorlagen ----------
+  async _loadTemplates() {
+    try {
+      const v = await this._extraGet("templates");
+      this._templates = Array.isArray(v.items) ? v.items.filter((t) => t && typeof t.text === "string") : [];
+    } catch (e) {
+      console.warn("Easy Notes: Vorlagen nicht verfügbar", e);
+      this._templates = this._templates || [];
+    }
+    return this._templates;
+  }
+
+  // Platzhalter in Vorlagen: {datum}/{date}, {zeit}/{time}, {kw}/{week}
+  _tplText(text) {
+    const d = new Date();
+    const loc = this._locale();
+    const day = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    day.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7)); // ISO-Woche: Donnerstag zählt
+    const week = Math.ceil(((day - Date.UTC(day.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+    const date = d.toLocaleDateString(loc, { day: "2-digit", month: "2-digit", year: "numeric" });
+    const time = d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
+    return String(text)
+      .replace(/(^|[^{])\{(?:datum|date)\}/gi, `$1${date}`)
+      .replace(/(^|[^{])\{(?:zeit|time)\}/gi, `$1${time}`)
+      .replace(/(^|[^{])\{(?:kw|week)\}/gi, `$1${week}`);
+  }
+
+  async _openTemplates(btn) {
+    if (this._pop && this._pop.btn === btn) {
+      this._pop.close();
+      return;
+    }
+    await this._loadTemplates();
+    this._popup(btn, this._t("templates"), (pop, close) => {
+      const use = (template) => () => {
+        close();
+        this._addNote({ template });
+      };
+      const icons = { shopping: mdiCartOutline, week: mdiCalendarWeekOutline, service: mdiWrenchOutline };
+      const draw = () => {
+        pop.replaceChildren(
+          this._popItem(mdiNoteOutline, this._t("tplBlank"), () => {
+            close();
+            this._addNote();
+          })
+        );
+        for (const t of EASY_TEMPLATES[this._lang()]) pop.appendChild(this._popItem(icons[t.icon], t.name, use(t)));
+        if (!this._templates.length) return;
+        const h = document.createElement("div");
+        h.className = "menu-head";
+        h.textContent = this._t("tplOwn");
+        pop.appendChild(h);
+        for (const t of this._templates) {
+          const row = document.createElement("div");
+          row.className = "tpl-row";
+          const label = this._t("tplDelete").replace("{c}", t.name);
+          const del = this._btn({ icon: mdiClose, title: label, cls: "act" });
+          del.addEventListener("click", async () => {
+            try {
+              const v = await this._extraUpdate("templates", (c) => ({ items: (c.items || []).filter((x) => x.id !== t.id) }));
+              this._templates = v.items;
+              draw();
+            } catch (e) {
+              console.warn("Easy Notes: Vorlage nicht gelöscht", e);
+              this._setError(this._t("tplError"));
+            }
+          });
+          row.append(this._popItem(mdiFileDocumentPlusOutline, t.name, use(t)), del);
+          pop.appendChild(row);
+        }
+      };
+      draw();
+    });
+  }
+
+  async _saveTemplate(note) {
+    const name = easyFirstLine(note.text, 40) || this._t("emptyNote");
+    // Abgehakte Punkte sind in der Vorlage wieder offen
+    const text = note.text.split("\n").map((l) => l.replace(EASY_TASK_RE, "$1[ ]")).join("\n");
+    const tpl = { id: easyUid(), name, text, color: note.color, categories: [...(note.categories || [])] };
+    try {
+      const v = await this._extraUpdate("templates", (c) => ({ items: [...(c.items || []).filter((x) => x.name !== name), tpl] }));
+      this._templates = v.items;
+      this._toast(this._t("tplSaved").replace("{c}", name));
+    } catch (e) {
+      console.warn("Easy Notes: Vorlage nicht gespeichert", e);
+      this._setError(this._t("tplError"));
+    }
+  }
+
+  // ---------- Papierkorb und Versionsverlauf ----------
+  async _openTrash() {
+    const sh = this._sheet(this._t("trash"));
+    const draw = () => {
+      sh.body.replaceChildren();
+      sh.foot.replaceChildren();
+      const hint = document.createElement("div");
+      hint.className = "sheet-hint";
+      hint.textContent = this._trash.length ? this._t("trashHint").replace("{d}", this._trashDays()) : this._t("trashEmpty");
+      sh.body.appendChild(hint);
+      for (const n of [...this._trash].sort((a, b) => String(b.deleted).localeCompare(String(a.deleted)))) {
+        const row = document.createElement("div");
+        row.className = "sheet-row";
+        row.style.setProperty("--c", this._colorValue(n.color));
+        const txt = document.createElement("div");
+        txt.className = "sheet-txt";
+        const lines = easyPlainLines(n.text);
+        const title = document.createElement("strong");
+        title.textContent = lines[0] || this._t("emptyNote");
+        const info = document.createElement("small");
+        const left = Math.max(0, Math.ceil((new Date(n.deleted).getTime() + this._trashDays() * 86400000 - Date.now()) / 86400000));
+        info.textContent = `${this._t("trashDeletedOn").replace("{d}", this._fmtEdited({ updated: n.deleted }))} · ${this._count(left, "trashDaysLeft")}`;
+        txt.append(title, lines.slice(1, 3).join(" ").slice(0, 160), info);
+        const back = this._btn({ icon: mdiDeleteRestore, title: this._t("trashRestore"), size: "m" });
+        back.addEventListener("click", async () => {
+          await this._restore([n.id]);
+          draw();
+        });
+        const del = this._btn({ icon: mdiDelete, title: this._t("trashForever"), size: "m", cls: "del-btn" });
+        del.addEventListener("click", () => forget([n]));
+        row.append(txt, back, del);
+        sh.body.appendChild(row);
+      }
+      if (!this._trash.length) return;
+      const clear = this._btn({ label: this._t("trashClear"), variant: "danger", size: "m" });
+      clear.addEventListener("click", () => {
+        const q = document.createElement("span");
+        q.className = "ed-hint";
+        q.textContent = this._t("trashClearQ");
+        const no = this._btn({ label: this._t("cancel"), size: "m" });
+        no.addEventListener("click", draw);
+        const yes = this._btn({ label: this._t("trashForever"), appearance: "filled", variant: "danger", size: "m" });
+        yes.addEventListener("click", () => forget([...this._trash]));
+        sh.foot.replaceChildren(q, no, yes);
+      });
+      sh.foot.appendChild(clear);
+    };
+    const forget = async (items) => {
+      try {
+        await this._forget(items);
+      } catch (e) {
+        console.warn("Easy Notes: Papierkorb nicht geleert", e);
+        this._setError(this._t("trashError"));
+      }
+      draw();
+    };
+    try {
+      await this._extraChain;
+      this._trash = (await this._extraGet("trash")).items || [];
+    } catch (e) {
+      console.warn("Easy Notes: Papierkorb nicht verfügbar", e);
+      this._setError(this._t("loadError"));
+    }
+    draw();
+  }
+
+  async _openHistory(note) {
+    const id = String(note.id);
+    this._flush();
+    const sh = this._sheet(this._t("history"), "wide");
+    let items = [];
+    try {
+      await this._saveChain;
+      await this._extraChain;
+      items = ((await this._extraGet("history")).notes || {})[id] || [];
+    } catch (e) {
+      console.warn("Easy Notes: Verlauf nicht verfügbar", e);
+      sh.body.textContent = this._t("historyError");
+      return;
+    }
+    if (!items.length) {
+      sh.body.textContent = this._t("historyEmpty");
+      return;
+    }
+    const list = document.createElement("div");
+    list.className = "hist-list";
+    const view = document.createElement("div");
+    view.className = "md hist-view";
+    sh.body.classList.add("hist");
+    sh.body.append(list, view);
+    let cur = 0;
+    const show = (i) => {
+      cur = i;
+      view.replaceChildren(this._mdNote(items[i].text));
+      [...list.children].forEach((b, k) => b.setAttribute("aria-current", String(k === i)));
+    };
+    items.forEach((v, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "hist-item";
+      const s = document.createElement("span");
+      s.textContent = this._fmtEdited({ updated: v.t });
+      const by = document.createElement("small");
+      by.textContent = v.by ? this._t("by").replace("{u}", v.by) : easyFirstLine(v.text, 30);
+      b.append(s, by);
+      b.addEventListener("click", () => show(i));
+      list.appendChild(b);
+    });
+    const go = this._btn({ icon: mdiHistory, label: this._t("historyRestore"), appearance: "filled", variant: "brand", size: "m" });
+    go.addEventListener("click", async () => {
+      const n = this._byId(id);
+      if (!n) return;
+      const old = { text: n.text, updated: n.updated, updated_by: n.updated_by };
+      try {
+        if (old.text.trim()) await this._addHistory([[id, old]]);
+      } catch (e) {
+        console.warn("Easy Notes: Verlauf nicht gespeichert", e);
+        this._setError(this._t("historyError"));
+        return;
+      }
+      this._histMark.set(id, Date.now()); // bisheriger Text liegt schon im Verlauf
+      this._setText(n, items[cur].text);
+      sh.close();
+      this._render();
+      this._flush();
+      this._toast(this._t("historyRestored"));
+    });
+    sh.foot.appendChild(go);
+    show(0);
+  }
+
+  // ---------- Lesemodus ----------
+  _openReader(note) {
+    let id = String(note.id);
+    const sh = this._sheet("", "reader", () => {
+      this._needsRender = false;
+      this._render();
+    });
+    const ids = (this._view === "notes" ? this._shown() : this._sorted(this._pool())).map((n) => String(n.id));
+    const step = (d) => {
+      const i = ids.indexOf(id);
+      for (let k = 1; k < ids.length; k++) {
+        const next = ids[(i + d * k + ids.length * k) % ids.length];
+        if (this._byId(next)) {
+          id = next;
+          draw();
+          sh.body.scrollTop = 0;
+          return;
+        }
+      }
+    };
+    const body = document.createElement("div");
+    body.className = "md reader-md";
+    const prog = document.createElement("div");
+    prog.className = "prog";
+    sh.body.append(body, prog);
+    const draw = () => {
+      const n = this._byId(id);
+      if (!n) {
+        sh.close();
+        return;
+      }
+      sh.dlg.style.setProperty("--c", this._colorValue(n.color));
+      sh.h.textContent = (n.categories || []).map((c) => `# ${c}`).join("  ");
+      if (n.text.trim()) body.replaceChildren(this._mdNote(n.text, this._taskOpts(n, draw)));
+      else body.textContent = this._t("emptyNote");
+      body.classList.toggle("hide-done", !!n.hide_done);
+      this._fillProgress(prog, n, draw);
+      hint.textContent = this._editedText(n);
+      hint.title = this._editedTitle(n);
+    };
+    const hint = document.createElement("span");
+    hint.className = "ed-hint";
+    if (!this._readOnly()) {
+      // Umsortieren: immer mit der gerade gezeigten Notiz
+      const proxy = {};
+      for (const k of ["text", "updated", "updated_by"]) {
+        Object.defineProperty(proxy, k, {
+          get: () => (this._byId(id) || {})[k],
+          set: (v) => {
+            const n = this._byId(id);
+            if (n) n[k] = v;
+          },
+        });
+      }
+      this._bindTaskDrag(body, proxy, draw);
+      const edit = this._btn({ icon: mdiTextBoxEditOutline, title: this._t("openEditor"), size: "m" });
+      edit.addEventListener("click", () => {
+        const n = this._byId(id);
+        sh.close();
+        if (n) this._openEditor(n);
+      });
+      sh.tools.appendChild(edit);
+    }
+    const print = this._btn({ icon: mdiPrinterOutline, title: this._t("print"), size: "m" });
+    print.addEventListener("click", () => this._print([this._byId(id)].filter(Boolean)));
+    sh.tools.appendChild(print);
+    sh.foot.appendChild(hint);
+    if (ids.length > 1) {
+      const prev = this._btn({ icon: mdiChevronLeft, title: this._t("prev"), size: "m" });
+      const next = this._btn({ icon: mdiChevronRight, title: this._t("next"), size: "m" });
+      prev.addEventListener("click", () => step(-1));
+      next.addEventListener("click", () => step(1));
+      sh.foot.append(prev, next);
+      sh.dlg.addEventListener("keydown", (e) => {
+        if (e.target.closest("input, .task-grip") || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+      });
+    }
+    draw();
+  }
+
+  // ---------- Diashow (Wandtablet) ----------
+  _kioskItems() {
+    const cat = String(this._config.kiosk_category || "").trim().toLowerCase();
+    const list = this._sorted(this._notes.filter((n) => !n.archived && n.text.trim())).filter(
+      (n) => !cat || (n.categories || []).some((c) => c.toLowerCase() === cat)
+    );
+    // Fällige Erinnerungen zuerst
+    return [...list.filter((n) => this._isDue(n)), ...list.filter((n) => !this._isDue(n))];
+  }
+
+  _renderKiosk() {
+    const box = this._elKiosk;
+    if (!this._loaded) return;
+    const items = this._kioskItems();
+    if (!items.some((n) => String(n.id) === this._kioskId)) this._kioskId = items.length ? String(items[0].id) : null;
+    const note = this._byId(this._kioskId);
+    const keep = this.shadowRoot.activeElement && this.shadowRoot.activeElement.dataset ? this.shadowRoot.activeElement.dataset.k : null;
+    box.replaceChildren();
+    box.style.setProperty("--c", note ? this._colorValue(note.color) : "var(--primary-color)");
+    const body = document.createElement("div");
+    body.className = "kiosk-body md";
+    const bar = document.createElement("div");
+    bar.className = "kiosk-bar";
+    if (!note) {
+      body.textContent = this._t("kioskEmpty");
+    } else {
+      const draw = () => {
+        body.replaceChildren(this._mdNote(note.text, { onToggle: this._taskOpts(note, draw).onToggle }));
+        body.classList.toggle("hide-done", !!note.hide_done);
+      };
+      draw();
+      if (this._isDue(note)) {
+        const due = document.createElement("div");
+        due.className = "kiosk-due";
+        const s = document.createElement("span");
+        s.textContent = this._t("due");
+        due.append(this._icon(mdiBellRing), s);
+        if (!this._readOnly()) {
+          const later = this._btn({ icon: mdiBellSleep, label: this._t("snooze").replace("{n}", this._config.snooze_minutes), size: "m" });
+          later.addEventListener("click", () => {
+            this._snooze(note);
+            this._render();
+          });
+          const done = this._btn({ icon: mdiCheck, label: this._t("done"), variant: "success", size: "m" });
+          done.addEventListener("click", () => {
+            this._doneReminder(note);
+            this._render();
+          });
+          due.append(later, done);
+        }
+        box.appendChild(due);
+      }
+    }
+    const mk = (k, icon, title, run) => {
+      const b = this._btn({ icon, title, size: "m" });
+      b.dataset.k = k;
+      b.addEventListener("click", run);
+      return b;
+    };
+    const pos = document.createElement("span");
+    pos.className = "kiosk-pos";
+    if (items.length > 1) pos.textContent = `${items.findIndex((n) => String(n.id) === this._kioskId) + 1} / ${items.length}`;
+    const sp = document.createElement("span");
+    sp.className = "spacer";
+    bar.append(pos, sp);
+    if (items.length > 1) {
+      bar.append(
+        mk("prev", mdiChevronLeft, this._t("prev"), () => this._kioskStep(-1)),
+        mk("play", this._kioskPaused ? mdiPlay : mdiPause, this._t(this._kioskPaused ? "kioskPlay" : "kioskPause"), () => {
+          this._kioskPaused = !this._kioskPaused;
+          this._renderKiosk();
+        }),
+        mk("next", mdiChevronRight, this._t("next"), () => this._kioskStep(1))
+      );
+    }
+    bar.append(mk("exit", mdiClose, this._t("kioskExit"), () => this._setView("notes")));
+    box.append(body, bar);
+    const again = keep && box.querySelector(`[data-k="${keep}"]`);
+    if (again) again.focus();
+    this._kioskStart();
+  }
+
+  _kioskStep(d) {
+    const items = this._kioskItems();
+    if (!items.length) return;
+    const i = items.findIndex((n) => String(n.id) === this._kioskId);
+    this._kioskId = String(items[(i + d + items.length) % items.length].id);
+    this._renderKiosk();
+  }
+
+  // Lange Notizen laufen langsam durch und bleiben dafür länger stehen
+  _kioskStart() {
+    this._kioskStop();
+    const body = this._elKiosk.querySelector(".kiosk-body");
+    if (!body || this._kioskPaused || !this.isConnected) return;
+    const over = Math.max(0, body.scrollHeight - body.clientHeight);
+    const wait = 2500;
+    const scroll = over > 4 ? (over / 40) * 1000 : 0;
+    const time = Math.max((Number(this._config.kiosk_seconds) || 10) * 1000, scroll ? scroll + wait * 2 : 0);
+    if (scroll) {
+      const t0 = performance.now() + wait;
+      const run = (t) => {
+        if (t > t0) body.scrollTop = Math.min(over, ((t - t0) / 1000) * 40);
+        if (t < t0 + scroll) this._kioskRaf = requestAnimationFrame(run);
+      };
+      this._kioskRaf = requestAnimationFrame(run);
+    }
+    if (this._kioskItems().length > 1) this._kioskTimer = setTimeout(() => this._kioskStep(1), time);
+  }
+
+  _kioskStop() {
+    clearTimeout(this._kioskTimer);
+    cancelAnimationFrame(this._kioskRaf);
+  }
+
+  // Neu fällige Erinnerung sofort zeigen
+  _kioskDue() {
+    const due = this._notes.find((n) => this._isDue(n) && !(this._kioskSeen || (this._kioskSeen = new Set())).has(`${n.id}${n.remind_at}`));
+    if (!due) return;
+    this._kioskSeen.add(`${due.id}${due.remind_at}`);
+    if (!this._kioskItems().includes(due)) return;
+    this._kioskId = String(due.id);
+    this._renderKiosk();
+  }
+
+  // ---------- Drucken / PDF ----------
+  // Druckansicht in einem unsichtbaren Rahmen; „Als PDF speichern“ bietet der Druckdialog des Browsers
+  async _print(notes) {
+    if (!notes.length) return;
+    if (/Home Assistant\//.test(navigator.userAgent)) {
+      this._setError(this._t("printApp"));
+      return;
+    }
+    const title = notes.length === 1 ? easyFirstLine(this._txt(notes[0].text), 80) : this._elTitle.textContent;
+    const frame = document.createElement("iframe");
+    frame.className = "print-frame";
+    frame.setAttribute("aria-hidden", "true");
+    try {
+      this.shadowRoot.appendChild(frame);
+      const doc = frame.contentDocument;
+      doc.title = title || this._t("title");
+      const css = doc.createElement("style");
+      css.textContent = EASY_PRINT_CSS;
+      doc.head.appendChild(css);
+      if (notes.length > 1) {
+        const h = doc.createElement("h1");
+        h.className = "doc";
+        h.textContent = doc.title;
+        doc.body.appendChild(h);
+      }
+      for (const n of notes) {
+        const art = document.createElement("article");
+        art.style.setProperty("--c", EASY_PRINT_COLORS[n.color] || (EASY_HEX_RE.test(String(n.color)) ? n.color : "#38bdf8"));
+        art.appendChild(this._mdNote(n.text));
+        const meta = [
+          (n.categories || []).map((c) => `# ${c}`).join("  "),
+          n.remind_at && this._remindersOn() ? `${this._t("mdReminder")}: ${this._fmtReminder(n.remind_at)}` : "",
+          this._editedTitle(n),
+        ].filter(Boolean);
+        const f = document.createElement("footer");
+        f.textContent = meta.join(" · ");
+        art.appendChild(f);
+        // Bilder brauchen ihre signierte Adresse, bevor sie in die Druckansicht kommen
+        await Promise.all(
+          [...art.querySelectorAll("img[data-media-path]")].map((img) =>
+            this._signMedia(img.dataset.mediaPath)
+              .then((url) => (img.src = new URL(url, location.href).href))
+              .catch(() => {})
+          )
+        );
+        for (const img of art.querySelectorAll("img")) img.loading = "eager";
+        doc.body.appendChild(doc.adoptNode(art));
+      }
+      const imgs = [...doc.images].filter((i) => i.src && !i.complete);
+      await Promise.race([
+        Promise.all(imgs.map((i) => new Promise((r) => (i.onload = i.onerror = r)))),
+        new Promise((r) => setTimeout(r, 8000)),
+      ]);
+      // Der Browser schlägt den Seitentitel als Dateinamen vor
+      const old = document.title;
+      document.title = doc.title;
+      const end = () => {
+        document.title = old;
+        setTimeout(() => frame.remove(), 500);
+      };
+      frame.contentWindow.addEventListener("afterprint", end, { once: true });
+      setTimeout(() => frame.isConnected && end(), 60000);
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (e) {
+      console.warn("Easy Notes: Drucken fehlgeschlagen", e);
+      frame.remove();
+      this._setError(this._t("printError"));
+    }
+  }
+
+  // ---------- QR-Code ----------
+  _openQr(note) {
+    const sh = this._sheet(this._t("qr"), "qr-sheet");
+    const enc = new TextEncoder();
+    const full = this._txt(note.text)
+      .replace(/^((?:\s*>\s?)*\s*)(?:[-*+]|\d+[.)])\s+\[ \]\s?/gm, "$1☐ ")
+      .replace(/^((?:\s*>\s?)*\s*)(?:[-*+]|\d+[.)])\s+\[[xX]\]\s?/gm, "$1☑ ")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]*)\]\(action:[^)]*\)/g, "$1")
+      .replace(/\[([^\]]*)\]\(([^)]*)\)/g, "$1 ($2)")
+      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+      .replace(/\*\*|__|~~|`/g, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    let text = full || this._t("emptyNote");
+    while (enc.encode(text).length > EASY_QR_MAX_BYTES) text = [...text].slice(0, -Math.max(1, Math.ceil((enc.encode(text).length - EASY_QR_MAX_BYTES) / 4))).join("");
+    const m = easyQr([...enc.encode(text)]);
+    const size = m.length + 8;
+    const svg = easySvg("svg", "qr");
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "QR-Code");
+    const bg = easySvg("rect");
+    bg.setAttribute("width", size);
+    bg.setAttribute("height", size);
+    bg.setAttribute("fill", "#fff");
+    const path = easySvg("path");
+    path.setAttribute("d", m.flatMap((r, y) => r.map((d, x) => (d ? `M${x + 4} ${y + 4}h1v1h-1z` : ""))).join(""));
+    path.setAttribute("fill", "#000");
+    svg.append(bg, path);
+    const hint = document.createElement("div");
+    hint.className = "sheet-hint";
+    hint.textContent = this._t("qrHint");
+    sh.body.append(svg, hint);
+    if (text !== full && full) {
+      const cut = document.createElement("div");
+      cut.className = "sheet-hint warn";
+      cut.textContent = this._t("qrCut");
+      sh.body.appendChild(cut);
+    }
+  }
+
+  // ---------- Tastenkürzel und Wischen ----------
+  _shortcut(e) {
+    if (this._config.shortcuts === false || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const key = e.key.toLowerCase();
+    if (key !== "n" && key !== "/") return;
+    if (!this._loaded || this._sheets || this._pop || this._boardMenu || (this._ed && this._ed.note) || this._view === "kiosk") return;
+    // Nicht beim Tippen und nicht in geöffneten Dialogen von Home Assistant
+    let a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+    const path = e.composedPath ? e.composedPath() : [];
+    if (path.some((x) => x.tagName && /DIALOG/.test(x.tagName))) return;
+    if (!this.getClientRects().length) return; // nur eine sichtbare Card reagiert
+    if (key === "n") {
+      if (this._readOnly() || this._archive) return;
+      e.preventDefault();
+      this._addNote({ fresh: true });
+    } else if (this._config.show_search !== false) {
+      e.preventDefault();
+      this._elSearch.focus();
+      this._elSearch.select();
+    }
+  }
+
+  // Touch: nach links wischen = archivieren (im Archiv: zurückholen), nach rechts = löschen
+  _bindSwipe(el, note) {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch" || this._sel || this._dragging) return;
+      if (e.target.closest("textarea, input, .handle, .task-grip, .table-wrap, pre, .panel")) return;
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      let on = false;
+      let dx = 0;
+      const hint = document.createElement("div");
+      hint.className = "swipe-hint";
+      const need = () => Math.max(90, el.offsetWidth * 0.4);
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        dx = ev.clientX - x0;
+        const dy = ev.clientY - y0;
+        if (!on) {
+          if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+            stop();
+            return;
+          }
+          if (Math.abs(dx) < 16 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+          on = true;
+          this._dragging = true;
+          el.classList.add("swiping");
+          el.appendChild(hint);
+        }
+        const left = dx < 0;
+        hint.className = `swipe-hint ${left ? "left" : "right"}${Math.abs(dx) > need() ? " ready" : ""}`;
+        hint.replaceChildren(this._icon(left ? (note.archived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline) : mdiDelete));
+        el.style.transform = `translateX(${dx}px)`;
+      };
+      const stop = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+      };
+      const end = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        stop();
+        if (!on) return;
+        this._dragging = false;
+        el.classList.remove("swiping");
+        el.style.transform = "";
+        hint.remove();
+        // Der Klick nach dem Wischen soll die Notiz nicht zum Bearbeiten öffnen
+        const block = (c) => {
+          c.stopPropagation();
+          c.preventDefault();
+        };
+        el.addEventListener("click", block, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener("click", block, { capture: true }), 50);
+        const n = this._byId(note.id);
+        if (ev.type !== "pointerup" || !n || Math.abs(dx) <= need()) return;
+        if (dx < 0) this._archiveNotes([n], !n.archived);
+        else if (this._trashDays() || !this._ownImagesOf(n).length) this._deleteNotes([n]);
+        else el.querySelector(".del-btn").click(); // ohne Papierkorb: Rückfrage wegen der Bilder
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+    });
+  }
+
+  // ---------- Kalender ----------
+  _calEntity() {
+    return this._remindersOn() && !this._readOnly() ? this._config.reminder_calendar || null : null;
+  }
+
+  // Termin zur Erinnerung anlegen, ändern oder entfernen (nacheinander, damit nichts doppelt entsteht)
+  _calSync(note) {
+    if (!this._calEntity() && !note.cal) return Promise.resolve();
+    const id = note.id;
+    this._calChain = (this._calChain || Promise.resolve()).then(() => this._calApply(id)).catch(() => {});
+    return this._calChain;
+  }
+
+  // Titel der Notiz geändert: Termin nachziehen
+  _calTouch(note) {
+    if (note.cal && note.cal.s !== this._calTitle(note)) this._calSync(note);
+  }
+
+  _calTitle(note) {
+    return easyFirstLine(this._txt(note.text), 100) || this._t("title");
+  }
+
+  async _calApply(id) {
+    const n = this._byId(id);
+    if (!n) return;
+    const e = this._calEntity();
+    let at = n.remind_base || n.remind_at;
+    // Termine in der Vergangenheit nicht eintragen, eine Serie beginnt beim nächsten Termin
+    if (at && new Date(at).getTime() < Date.now() - 60000) {
+      const next = n.repeat && easyNextRemind(at, n.repeat, n.repeat_day);
+      at = next ? next.toISOString() : null;
+    }
+    const want = e && at && !n.archived ? { e, t: at, s: this._calTitle(n), r: n.repeat || "" } : null;
+    const old = n.cal;
+    if (old && want && old.e === want.e && old.s === want.s && old.r === want.r && (old.t === want.t || want.r)) {
+      if (old.t === want.t) return;
+      // Serie läuft schon: nur ein anderer Rhythmus-Anfang wäre eine Änderung
+      if (n.repeat && !this._calMoved(old, want, n)) return;
+    }
+    if (old) {
+      await this._calRemove(old, id);
+      const m = this._byId(id);
+      if (m) delete m.cal;
+      this._scheduleSave();
+    }
+    if (!want) return;
+    const start = new Date(want.t);
+    const event = {
+      summary: want.s,
+      description: `${this._txt(n.text).trim().slice(0, 1000)}\n\nEasy Notes (easy-notes:${id})`,
+      dtstart: start.toISOString(),
+      dtend: new Date(start.getTime() + 30 * 60000).toISOString(),
+    };
+    if (n.repeat) event.rrule = easyRrule(n.repeat, n.repeat_day);
+    try {
+      await this._hass.callWS({ type: "calendar/event/create", entity_id: e, event });
+      const m = this._byId(id);
+      if (m) {
+        m.cal = want;
+        this._scheduleSave();
+      }
+    } catch (err) {
+      console.warn("Easy Notes: Termin nicht angelegt", err);
+      this._setError(`${this._t("calError")}${err && err.message ? ` (${err.message})` : ""}`);
+    }
+  }
+
+  // Liegt der neue Termin nicht auf der bestehenden Serie?
+  _calMoved(old, want, n) {
+    let d = new Date(old.t);
+    const goal = new Date(want.t).getTime();
+    for (let i = 0; i < 20000 && d.getTime() < goal; i++) d = easyAddRepeat(d, n.repeat, n.repeat_day);
+    return d.getTime() !== goal;
+  }
+
+  // Termin im Kalender finden (über die Notiz-ID in der Beschreibung) und löschen
+  async _calRemove(cal, id) {
+    try {
+      const t = new Date(cal.t).getTime();
+      const iso = (ms) => encodeURIComponent(new Date(ms).toISOString());
+      const list = await this._hass.callApi("GET", `calendars/${cal.e}?start=${iso(t - 86400000)}&end=${iso(t + 86400000)}`);
+      const uids = new Set((list || []).filter((x) => x.uid && String(x.description || "").includes(`(easy-notes:${id})`)).map((x) => x.uid));
+      for (const uid of uids) await this._hass.callWS({ type: "calendar/event/delete", entity_id: cal.e, uid });
+    } catch (e) {
+      console.warn("Easy Notes: Termin nicht entfernt", e);
+      this._setError(this._t("calDelError"));
+    }
+  }
+
   // ---------- Erinnerungen ----------
   // Alle 10 s: aufgeschobenes Neuzeichnen nachholen und ca. jede Minute still nachladen,
   // damit eine lange offene Card (z. B. Wandtablet) aktuell bleibt
@@ -7679,11 +11295,20 @@ class EasyNotesCard extends HTMLElement {
     }
     this._ticks = (this._ticks || 0) + 1;
     if (this._ticks % 6 === 0 && this._loaded && document.visibilityState !== "hidden") this._load({ silent: true });
+    // Diashow als Startansicht: kommt nach einer Pause ohne Bedienung von selbst zurück
+    if (
+      this._config.default_view === "kiosk" && this._view !== "kiosk" && !this._busy() && !this._sheets && !this._pop &&
+      Date.now() - this._lastUse > EASY_KIOSK_RETURN
+    ) {
+      this._archive = false;
+      this._setView("kiosk");
+    }
     this._tick();
   }
 
   _tick() {
     if (!this._loaded || this._dragging) return;
+    for (const rec of this._noteEls.values()) if (rec.ago) rec.ago(); // "vor 5 Min." nachführen
     if (!this._remindersOn()) {
       this._updateBadge();
       return;
@@ -7694,12 +11319,13 @@ class EasyNotesCard extends HTMLElement {
       const rec = this._noteEls.get(String(n.id));
       if (rec && rec.due !== due) rec.refresh();
       const row = this._rowEls && this._rowEls.get(String(n.id));
-      if (row && row.classList.contains("due") !== due) this._fillRow(row, n);
+      if (row && row.classList.contains("due") !== due) this._syncRow(n);
       for (const bc of (this._boardEls && this._boardEls.get(String(n.id))) || []) {
         if (bc.el.classList.contains("due") !== due) bc.fill();
       }
       if (due && this._config.sidebar_notification && !n.notified) this._notify(n);
     }
+    if (this._view === "kiosk") this._kioskDue();
     if (this._graph && this._view === "graph") this._graph.refreshStates();
     this._updateBadge();
   }
@@ -7724,7 +11350,7 @@ class EasyNotesCard extends HTMLElement {
     const ro = this._readOnly();
     if (ro && this._notifiedLocally(n)) return;
     this._notifying.add(id);
-    const message = (n.text || "").trim().slice(0, 500) || this._t("emptyNote");
+    const message = this._txt(n.text || "").trim().slice(0, 500) || this._t("emptyNote");
     Promise.resolve(
       this._hass.callService("persistent_notification", "create", {
         title: this._t("notifyTitle"),
@@ -7763,8 +11389,7 @@ class EasyNotesCard extends HTMLElement {
   // ---------- Laden / Speichern ----------
   async _load({ silent = false } = {}) {
     if (!this._hass || this._loading) return;
-    if (silent && (!this._loaded || this._dirty || this._saveTimer || this._saving || this._dragging || this._graphBusy())) return;
-    if (silent && (this.shadowRoot.activeElement || (this._ed && this._ed.note) || this._boardMenu)) return; // nicht während getippt wird
+    if (silent && (!this._loaded || this._inUse())) return; // nicht während getippt oder gespeichert wird
 
     this._loading = true;
     const key = this._storageKey;
@@ -7775,17 +11400,7 @@ class EasyNotesCard extends HTMLElement {
       const res = await this._hass.callWS({ type, key });
       if (key !== this._storageKey || mode !== (this._storageMode || EASY_DEFAULTS.storage)) {
         stale = true;
-      } else if (
-        silent &&
-        (this._dirty ||
-          this._saveTimer ||
-          this._saving ||
-          this._dragging ||
-          this._graphBusy() ||
-          this.shadowRoot.activeElement ||
-          this._boardMenu ||
-          (this._ed && this._ed.note))
-      ) {
+      } else if (silent && this._inUse()) {
         // Während des Abrufs wurde bearbeitet: Ergebnis verwerfen
       } else {
         const v = res && res.value;
@@ -7793,7 +11408,7 @@ class EasyNotesCard extends HTMLElement {
         const catList = easyCleanCatList(v && v.categories);
         const changed =
           !this._loaded ||
-          JSON.stringify(notes) !== JSON.stringify(this._notes) ||
+          notes.map(easyNoteSig).join("\n") !== this._notes.map(easyNoteSig).join("\n") ||
           JSON.stringify(catList) !== JSON.stringify(this._catList);
         this._loaded = true;
         this._setError(null);
@@ -7806,6 +11421,7 @@ class EasyNotesCard extends HTMLElement {
           this._render();
         }
         if (mode === "shared" && !silent) this._offerMigrate(key);
+        if (!silent && !this._readOnly()) this._purgeTrash();
       }
     } catch (e) {
       console.warn("Easy Notes: Laden fehlgeschlagen", e);
@@ -7865,6 +11481,7 @@ class EasyNotesCard extends HTMLElement {
         if (live && isLive()) {
           this._base = { notes: easyClone(value.notes), cats: [...value.categories] };
           this._applyMerged(local, localCats, value);
+          this._recordHistory(base.notes, local, rNotes);
         }
       })
       .then(() => this._setError(null))
@@ -7908,9 +11525,19 @@ class EasyNotesCard extends HTMLElement {
 
   // Neu zeichnen, aber nicht mitten im Tippen oder Ziehen
   _busy() {
+    return this._dragging || this._graphBusy() || this._typing() || !!(this._ed && this._ed.note) || !!this._boardMenu;
+  }
+
+  _typing() {
     const a = this.shadowRoot.activeElement;
-    const typing = !!a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
-    return this._dragging || this._graphBusy() || typing || !!(this._ed && this._ed.note) || !!this._boardMenu;
+    return !!a && (/^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === "INPUT" && a.type !== "checkbox") || a.isContentEditable);
+  }
+
+  // Stilles Nachladen jetzt nicht: es wird gespeichert, getippt oder gerade bedient. Ein nur
+  // angetippter Knopf zählt nach einer Minute nicht mehr (sonst bliebe ein Wandtablet stehen)
+  _inUse() {
+    if (this._dirty || this._saveTimer || this._saving || this._busy() || this._sheets || this._pop) return true;
+    return !!this.shadowRoot.activeElement && Date.now() - this._lastUse < 60000;
   }
 
   // Im Netz wird gerade gezogen oder gezoomt

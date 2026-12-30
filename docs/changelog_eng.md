@@ -2,6 +2,67 @@
 
 [🇩🇪 Deutsche Version](CHANGELOG.md)
 
+## v1.2.0
+
+### Added
+**Safety**
+- **Trash** (`trash_days`, default 30 days): deleted notes go to the trash and can be restored from the card menu, or right away with *Undo*. Images are only deleted when the note leaves the trash for good. `0` turns the trash off.
+- **Archive:** put finished notes away without deleting them. Open it from the card menu.
+- **Version history** (`note_history`): the last 10 versions of every note can be viewed and restored. If two devices change the same note at the same time, the text that lost is kept there as well.
+- **Last changed by** (`show_edited_by`): shared notes show who made the last change and when ("Jan, 5 min ago").
+
+**Home Assistant in your notes**
+- **Live values:** `{{sensor.temperature}}` or `{{climate.bath.current_temperature}}` shows the current value in the note, updated live. A click opens the entity.
+- **Action buttons:** `[Light on](action:light.turn_on:light.hallway)` runs an action. Locks, covers, alarm panels and system actions need a second click.
+- The editor toolbar has a button for each, with entity search – no code needed.
+
+**Reminders**
+- **Repeat:** daily, Monday to Friday, weekly, every 2 weeks, monthly, yearly. *Done* moves on to the next date.
+- **Calendar** (`reminder_calendar`): also adds every reminder to a Home Assistant calendar, as a series if it repeats.
+
+**Organize**
+- **Pin** notes to the top.
+- **Sort** (`sort_by`) by your order, newest, last change, reminder, color or alphabetically.
+- **Filter** (`show_filters`) by color, reminder, images, open items, pinned and #hashtags.
+- **#Hashtags** (`hashtags`) in the text are clickable.
+- **Select several** notes and move, color, pin, archive, export, print or delete them at once.
+
+**Write**
+- **Templates:** shopping list, weekly plan, maintenance log and your own (arrow next to *New*). `{date}`, `{time}` and `{week}` are filled in.
+- **Checklist tools** (`checklist_tools`): progress bar, hide completed items, move them to the end, uncheck all, reorder items with a handle or the arrow keys.
+
+**Display**
+- **New layouts** (`layout`): stacked without gaps (`masonry`) and compact (`compact`, titles only, tap to expand).
+- **Slideshow for wall tablets** (`default_view: kiosk`, `kiosk_seconds`, `kiosk_category`): notes one after another in large type, due reminders first.
+- **Reading mode:** one note in full size, with previous/next.
+- **Sticky note look** (`sticky_look`, off by default): handwriting, stronger colors, slightly tilted notes.
+
+**Share and operate**
+- **Print / save as PDF:** one note, a selection or all.
+- **QR code** with the text of a note.
+- **Keyboard shortcuts** (`shortcuts`): `N` = new note, `/` = search, `Ctrl+Enter` = done editing.
+- **Swipe on touch screens** (`swipe_actions`, off by default): left = archive, right = delete.
+
+### Changed
+- The menu button (⋮) in the header now contains select, slideshow, print, archive and trash in addition to backup and restore. The menu is no longer cut off on small cards.
+- Every note has a ⋮ menu with the new functions; the ☰ menu in the board has them as well.
+- The card editor groups the options into sections.
+- With the trash enabled, deleting no longer asks first – use *Undo* or the trash instead.
+- Export and import include pin, archive, repeat, creation date and last editor.
+
+### Fixed
+- A card on a wall tablet stopped updating after a button had been tapped, because the button kept the focus. It now continues after one minute.
+
+### Notes
+- Please reload the dashboard on **all** devices after updating. Older versions of the card do not know the new fields and remove pins, archive and repeat when saving. The notes themselves are not affected.
+
+### Added
+- **First line as heading** (`note_title`, editor: "First line as heading", off by default): the first line of every note is shown as a bold heading with a divider – in the note tile, the list view, the editor preview and the graph view.
+  - In long notes the heading stays on top while scrolling.
+  - Markdown heading characters (`## Title`) are left out, bold and links are kept.
+  - If a note starts with a list, checklist, code, table, quote or just an image, there is no heading – the content stays as usual.
+  - The notes themselves are not changed, export and import stay the same.
+
 ## v1.1.0
 
 ### Added
